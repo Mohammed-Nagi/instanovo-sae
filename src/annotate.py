@@ -717,6 +717,8 @@ def run_spectrum_utils(
     strict: bool = False,
     max_isotope: int = 0,
     return_candidates: bool = False,
+    max_ion_charge: int | None = None,
+    neutral_losses: dict | bool = NEUTRAL_LOSSES,
 ) -> list:
     """Annotate one spectrum and return a flat label dict per peak.
 
@@ -725,6 +727,12 @@ def run_spectrum_utils(
 
     max_isotope (default 0, the pipeline's setting) is passed to spectrum_utils;
     1 also matches the first 13C isotope peak of each fragment (V1-4c check).
+
+    max_ion_charge (V1-8): None (the default, the pipeline's setting) leaves
+    spectrum_utils' own default, fragment charges 1..max(1, z - 1); an int is
+    passed through. neutral_losses (V1-8): the pipeline's NEUTRAL_LOSSES by
+    default; False matches only the no-loss ions. Both defaults reproduce the
+    stored labels.
 
     strict=False (the batch annotator) turns a spectrum_utils failure into an
     all-noise result with a warning, so one bad peptide cannot stop a run.
@@ -754,7 +762,11 @@ def run_spectrum_utils(
             fragment_tol_mode,
             ion_types=annotation_ion_types,
             max_isotope=max_isotope,                     # 0 = monoisotopic only (pipeline default)
-            neutral_losses=NEUTRAL_LOSSES,
+            max_ion_charge=max_ion_charge,               # None = spectrum_utils default (pipeline)
+            # Passed as given, as before V1-8: spectrum_utils adds {None: 0} to a
+            # dict it receives, so the default NEUTRAL_LOSSES gains that key
+            # after the first call (pre-existing; recorded in STATUS).
+            neutral_losses=neutral_losses,
         )
     except Exception as exc:
         # Bad ProForma or unsupported residue: all-noise keeps the run going.

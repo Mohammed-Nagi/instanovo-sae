@@ -295,6 +295,21 @@ def residue_delta_mass(residue_set: Any, token: str) -> float | None:
     return mass - float(residue_set.get_mass(base)) if base else mass
 
 
+def residue_mass_table(checkpoint_path: str | Path) -> dict[str, float]:
+    """InstaNovo's residue table (token -> monoisotopic residue mass) from a
+    checkpoint's config, without building the model (V1-8 ladder steps).
+
+    The checkpoint's `config["residues"]` is the table the model's ResidueSet
+    is built from (InstaNovo.load). The file is memory-mapped, so only the
+    config is read. N-terminal tokens such as "[UNIMOD:1]" are included as
+    stored; callers that need residue steps drop them."""
+    ckpt = torch.load(Path(checkpoint_path), map_location="cpu", weights_only=False, mmap=True)
+    config = ckpt.get("config")
+    if config is None or "residues" not in config:
+        raise KeyError(f"{checkpoint_path}: no config['residues'] in the checkpoint")
+    return {str(k): float(v) for k, v in dict(config["residues"]).items()}
+
+
 def beam_search(
     model: InstaNovo,
     batch: dict,

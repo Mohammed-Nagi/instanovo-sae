@@ -1641,10 +1641,36 @@ def main(argv: list[str] | None = None) -> None:
                              "520/572 and runs beam search; needs --parquet)")
     parser.add_argument("--activation-screen", action="store_true",
                         help="V1-5 step 5: activation as a screen for causal effect, from the screen ablations")
+    parser.add_argument("--probe-labels", action="store_true",
+                        help="V1-8: b/y-only ground truth at 20/10 ppm, pyteomics cross-check, decoy chance rates "
+                             "-> analysis/v1_8/ (probe.build_labels; reads the extract chunks; needs torch)")
+    parser.add_argument("--probe", action="store_true",
+                        help="V1-8: probes, shuffle nulls, bootstrap CIs and legibility categories -> "
+                             "analysis/v1_8/ (probe.run_probes; needs --probe-labels outputs)")
+    parser.add_argument("--pilot", action="store_true",
+                        help="with --probe: layer 2, is_by, one fold of each probe, timed and extrapolated "
+                             "-> analysis/v1_8/pilot.json")
+    parser.add_argument("--max-rss-gb", type=float, default=None,
+                        help="with --probe: log RSS after every chunk and step, stop above this limit")
     parser.add_argument("--parquet", type=Path, default=None, help="--demo-set: the HF nine-species test parquet")
     parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints") / "instanovo_v1.1.0.ckpt",
-                        help="--demo-set: InstaNovo checkpoint")
+                        help="--demo-set / --probe-labels: InstaNovo checkpoint")
     args = parser.parse_args(argv)
+
+    if args.probe_labels:
+        import probe
+        summary = probe.build_labels(args.root, args.checkpoint)
+        print(json.dumps({k: summary[k] for k in ("n_spectra", "populations", "contamination_20ppm",
+                                                  "crosscheck_ok", "timings_s")}, indent=1, default=float))
+        return
+
+    if args.probe:
+        import probe
+        layers = tuple(args.layers)
+        out = probe.run_probes(args.root, layers=layers, max_rss_gb=args.max_rss_gb, pilot=args.pilot)
+        print(json.dumps(out if args.pilot else {k: out[k] for k in ("timings_s", "n_raw_dense_not_converged")},
+                         indent=1, default=float))
+        return
 
     if args.demo_set:
         if args.parquet is None:

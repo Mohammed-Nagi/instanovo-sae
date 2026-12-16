@@ -1927,6 +1927,23 @@ stated, with the tests that show it (V1-4a's in `tests/test_inspector_runtime.py
   module `src/detached.py`, a launcher that runs a long command with no
   console window and appends its output and exit code to a log
   (`tests/test_detached.py`).
+- V1-8, `annotate.run_spectrum_utils`: two new keyword arguments,
+  `max_ion_charge=None` (spectrum_utils' default, max(1, z−1)) and
+  `neutral_losses=NEUTRAL_LOSSES`. Both defaults keep the previous call
+  exactly; the stored-label reproduction tests still pass. Pre-existing and
+  unchanged: spectrum_utils adds `{None: 0}` to the loss dict it is given,
+  so `annotate.NEUTRAL_LOSSES` gains a `None` key after the first call (the
+  pipeline and the label audit always ran this way). V1-8 passes
+  `neutral_losses=False`, and for its contamination count a copy without
+  `None`. Tests: `test_run_spectrum_utils_charge_and_loss_flags`.
+  New, additive: `instanovo_io.residue_mass_table(checkpoint)` (the
+  checkpoint config's `residues`, 30 tokens); the new module `src/probe.py`
+  (approved; `analysis.py` has only the `--probe-labels`, `--probe`,
+  `--pilot`, `--max-rss-gb` entry points); schema versions probe labels =
+  1, probe results = 1. `scikit-learn>=1.6` and `pyteomics>=4.7` are now
+  declared in `pyproject.toml`. They were already installed transitively,
+  and the `uv.lock` diff only adds the project's own dependency entries: no
+  package version changed. Tests: `tests/test_probe.py`.
 
 ## Backlog (after v1; do not start early)
 

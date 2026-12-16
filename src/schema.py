@@ -69,6 +69,14 @@ FIT_REFERENCE_SCHEMA_VERSION = 1
 # row_{r}_L{L}.parquet, exhaustive local ablation of one screen spectrum at one layer.
 SCREEN_ABLATION_SCHEMA_VERSION = 1
 
+# V1-8, probe.py (analysis --probe-labels): analysis/v1_8/labels_{20,10}ppm.parquet,
+# the b/y-only per-peak ground truth, and sample.json. Recorded in the parquet metadata.
+PROBE_LABELS_SCHEMA_VERSION = 1
+
+# V1-8, probe.py (analysis --probe): analysis/v1_8/probe_results.csv,
+# legibility.csv, selected_features.csv and summary.json.
+PROBE_RESULTS_SCHEMA_VERSION = 1
+
 # interpret.py: description runs live in interpret/layer_{L}/<run_tag>/. The
 # archive directory beside them keeps superseded runs as provenance; no stage
 # reads from it or writes to it, so a run tag must be one plain directory name

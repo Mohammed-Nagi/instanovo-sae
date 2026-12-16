@@ -1,0 +1,424 @@
+"""Toy-input tests for V1-8 representational probing (src/probe.py) and the two
+annotator flags it uses. The real-checkpoint test is skipped without the file."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import scipy.sparse as sp
+import torch
+from pyteomics import mass
+from scipy.stats import spearmanr
+from sklearn.metrics import roc_auc_score
+
+import annotate
+import probe
+from schema import (
+    ANNOTATION_SCHEMA_VERSION,
+    EXTRACT_SCHEMA_VERSION,
+    PROBE_LABELS_SCHEMA_VERSION,
+    PROBE_RESULTS_SCHEMA_VERSION,
+    SAE_SCHEMA_VERSION,
+)
+from train import SparseAutoencoder
+
+REPO = Path(__file__).resolve().parents[1]
+CHECKPOINT = REPO / "checkpoints" / "instanovo_v1.1.0.ckpt"
+
+
+def ion_mz(seq: str, series: str, k: int, z: int, aa_mass=None) -> float:
+    frag = seq[:k] if series == "b" else seq[-k:]
+    return mass.fast_mass(frag, ion_type=series, charge=z, aa_mass=aa_mass or mass.std_aa_mass)
+
+
+def shift(mz: float, ppm: float) -> float:
+    """An observed m/z `ppm` away from the theoretical value (spectrum_utils' definition)."""
+    return mz * (1 + ppm * 1e-6)
+
+
+def cand(series, k, z=1):
+    return {"ion_type": series, "ion_index": k, "charge": z, "neutral_loss": "", "isotope": 0, "mz_delta": 0.0}
+
+
+STEPS = probe.residue_steps({a: m for a, m in mass.std_aa_mass.items() if len(a) == 1 and a.isupper()}
+                            | {"M[UNIMOD:35]": 147.0354, "[UNIMOD:1]": 42.010565})
+
+
+# --- annotator flags -------------------------------------------------------------------------
+
+def _annotate(seq, mzs, z, **kw):
+    order = np.argsort(mzs)
+    mz = torch.tensor(np.asarray(mzs)[order], dtype=torch.float64)
+    cands = annotate.run_spectrum_utils(seq, mz, torch.ones(len(mz)), 500.0, z, "by", 20.0, "ppm", False,
+                                        strict=True, return_candidates=True, **kw)
+    return [cands[int(np.flatnonzero(order == i)[0])] for i in range(len(mzs))]
+
+
+def test_run_spectrum_utils_charge_and_loss_flags():
+    seq = "PEPTIDEK"
+    y5_2 = ion_mz(seq, "y", 5, 2)
+    y4_h2o = ion_mz(seq, "y", 4, 1) - 18.010565
+    default = _annotate(seq, [y5_2, y4_h2o], 2)
+    assert default[0] == []                                          # z = 2: default cap is 1
+    assert any(c["neutral_loss"] == "H2O" for c in default[1])       # pipeline losses on
+    flagged = _annotate(seq, [y5_2, y4_h2o], 2, max_ion_charge=2, neutral_losses=False)
+    assert [(c["ion_type"], c["ion_index"], c["charge"]) for c in flagged[0]] == [("y", 5, 2)]
+    assert flagged[1] == []                                          # losses off
+
+
+def test_by_candidates_tolerance_edges():
+    seq = "PEPTIDEKAR"
+    z = 3
+    mzs = [shift(ion_mz(seq, "b", 2, 1), 5), shift(ion_mz(seq, "b", 3, 1), 15),
+           shift(ion_mz(seq, "b", 4, 1), 25), shift(ion_mz(seq, "y", 5, 2), -9.9)]
+    mzs_sorted = sorted(mzs)
+    t = torch.tensor(mzs_sorted, dtype=torch.float32).double()
+    for tol, expect in ((20.0, {"b2", "b3", "y5"}), (10.0, {"b2", "y5"})):
+        cands = probe.by_candidates(seq, t, torch.ones(4), 400.0, z, tol)
+        got = {f"{c['ion_type']}{c['ion_index']}" for cs in cands for c in cs}
+        assert got == expect, tol
+
+
+# --- per-peak attributes and the ladder -----------------------------------------------------------
+
+def test_by_peak_attributes_populations_and_exclusions():
+    L = 8
+    cands = [[cand("b", 2)], [cand("y", 1)], [cand("b", 7)], [cand("b", 3), cand("y", 4)],
+             [cand("y", 5, 2)], [], [cand("y", 3), cand("y", 6, 2)]]
+    mz = [200.0, 147.1, 900.0, 400.0, 350.0, 600.0, 420.0]
+    recs, _ = probe.by_peak_attributes(cands, mz, L, 3, STEPS, 20.0)
+    E = probe.EXCLUDED
+    assert [r["is_by"] for r in recs] == [1, E, E, 1, 1, 0, 1]          # y1 and b7 = b_{L-1} determined
+    assert recs[1]["is_by_reason"] == recs[2]["is_by_reason"] == "determined"
+    assert recs[3]["series"] == E and recs[3]["series_reason"] == "ambiguous"   # b/y coincidence
+    assert recs[3]["index"] == E and recs[3]["is_by"] == 1
+    assert recs[0]["series"] == 0 and recs[4]["series"] == 1 and recs[4]["charge"] == 1
+    assert recs[6]["series"] == 1 and recs[6]["charge"] == E and recs[6]["charge_reason"] == "ambiguous"
+    assert recs[5]["series"] == E and recs[5]["series_reason"] == "not_by"
+    recs2, _ = probe.by_peak_attributes(cands, mz, L, 2, STEPS, 20.0)
+    assert recs2[0]["charge"] == E and recs2[0]["charge_reason"] == "z<3"
+
+
+def test_ladder_members_mass_step_adjacency_charge_and_tolerance():
+    G, N, M_ox = 57.021464, 114.042927, 147.0354
+    mz = np.array([300.0, 300.0 + G, 300.0 + N, 500.0, 500.0 + M_ox, 700.0, 700.0 + G / 2])
+    cands = [[cand("b", 2)], [cand("b", 3)], [cand("b", 4)], [cand("y", 3)], [cand("y", 4)],
+             [cand("y", 6, 1)], [cand("y", 7, 2)]]
+    lad, n_nonadj = probe.ladder_members(cands, mz, STEPS, 20.0)
+    assert lad[0][0] == (True, True)            # b2 - b3 one G apart, adjacent
+    assert lad[2][0][0] is True                 # b4 - b2 = GG = N by mass: a ladder member by mass
+    assert n_nonadj >= 1                        # ... and counted as a non-adjacent mass pair
+    assert lad[3][0] == (True, True) and lad[4][0][0] is True   # M+16 step from the residue table
+    assert lad[5][0] == (False, False) and lad[6][0] == (False, False)   # different charges: no partners
+    # tolerance: the window is tol * 1e-6 * (mz_a + mz_b)
+    w = 20e-6 * (300.0 + 300.0 + G)
+    inside = probe.ladder_members([[cand("b", 2)], [cand("b", 3)]], [300.0, 300.0 + G + 0.99 * w], STEPS, 20.0)[0]
+    outside = probe.ladder_members([[cand("b", 2)], [cand("b", 3)]], [300.0, 300.0 + G + 1.01 * w], STEPS, 20.0)[0]
+    assert inside[0][0][0] is True and outside[0][0][0] is False
+
+
+def test_residue_steps_drop_nterm_tags_and_dedupe():
+    steps = probe.residue_steps({"L": 113.084064, "I": 113.084064, "[UNIMOD:1]": 42.010565,
+                                 "M[UNIMOD:35]": 147.0354})
+    assert steps.tolist() == [113.084064, 147.0354]
+
+
+# --- pyteomics cross-check --------------------------------------------------------------------------
+
+def test_pyteomics_crosscheck_agrees_and_catches_a_wrong_mass():
+    pep = "ACDMNPEK"
+    mods = [{"position": 2, "mod_name": "+57.02"}, {"position": 4, "mod_name": "+15.99"},
+            {"position": 5, "mod_name": "+0.98"}]
+    prof = "AC[+57.02]DM[+15.99]N[+0.98]PEK"
+    frags = probe.pyteomics_fragments(pep, mods, 2)
+    rng = np.random.default_rng(0)
+    pick = [frags[i][3] for i in rng.choice(len(frags), 8, replace=False)]
+    mz = np.sort(np.r_[[shift(m, p) for m, p in zip(pick, rng.uniform(-15, 15, 8))], [333.3, 777.7]])
+    cands = probe.by_candidates(prof, torch.tensor(mz), torch.ones(len(mz)), 500.0, 3, 20.0)
+    pm, ppm_of = probe.pyteomics_by_matches(mz, frags, 20.0)
+    res = probe.compare_matches(cands, pm, ppm_of, 20.0)
+    assert res["fatal"] == [] and res["n_agree"] == res["n_sus"] == res["n_pyteomics"] >= 8
+    wrong = probe.pyteomics_fragments(pep, mods, 2, formulas=dict(probe.CROSSCHECK_MOD_FORMULAS, **{"+15.99": "O2"}))
+    pm2, ppm2 = probe.pyteomics_by_matches(mz, wrong, 20.0)
+    assert probe.compare_matches(cands, pm2, ppm2, 20.0)["fatal"]
+
+
+def test_compare_matches_boundary_is_not_fatal():
+    cands = [[cand("b", 2)]]
+    res = probe.compare_matches(cands, set(), {(0, "b", 2, 1): 20.004}, 20.0)
+    assert res["fatal"] == [] and len(res["boundary"]) == 1
+
+
+@pytest.mark.skipif(not CHECKPOINT.is_file(), reason="no checkpoint at the default path")
+def test_residue_mass_table_real_checkpoint():
+    import instanovo_io
+    table = instanovo_io.residue_mass_table(CHECKPOINT)
+    assert len(table) == 30 and table["L"] == pytest.approx(113.084064)
+    deltas = {d["token"]: d["delta"] for d in probe.residue_mass_deltas(table)}
+    # InstaNovo's phospho residues use a 79.966000 delta (pyteomics HPO3: 79.966331), 3.3e-4 Da low;
+    # every other residue agrees to 1e-5 (InstaNovo stores 5-6 decimals).
+    phospho = {t for t in deltas if "UNIMOD:21" in t}
+    assert phospho == {"S[UNIMOD:21]", "T[UNIMOD:21]", "Y[UNIMOD:21]"}
+    assert all(-3.5e-4 < deltas[t] < -3.2e-4 for t in phospho)
+    assert max(abs(v) for t, v in deltas.items() if t not in phospho) < 1e-5
+
+
+# --- selection statistics ---------------------------------------------------------------------------
+
+def _sparse_toy(seed=0, n=300, F=25):
+    rng = np.random.default_rng(seed)
+    dense = np.where(rng.random((n, F)) < 0.3, rng.integers(-3, 6, (n, F)) * 0.5, 0.0)   # ties and negatives
+    dense[:, 0] = 0.0                                                                     # constant column
+    return dense, rng
+
+
+def test_sparse_feature_auroc_and_spearman_equal_dense():
+    dense, rng = _sparse_toy()
+    y = rng.random(len(dense)) < 0.4
+    t = rng.integers(1, 12, len(dense))
+    A = sp.csr_matrix(dense)
+    auc = probe.sparse_feature_auroc(A, y)
+    rho = probe.sparse_feature_spearman(A, t)
+    for f in range(dense.shape[1]):
+        assert auc[f] == pytest.approx(roc_auc_score(y, dense[:, f]), abs=1e-12)
+        ref = spearmanr(dense[:, f], t).statistic if np.ptp(dense[:, f]) else 0.0
+        assert rho[f] == pytest.approx(ref, abs=1e-10)
+
+
+def test_code_feature_stats_equal_dense_on_bf16():
+    rng = np.random.default_rng(1)
+    x = torch.tensor(rng.normal(size=(400, 10)) * 3, dtype=torch.float32).to(torch.bfloat16)
+    x[:, 3] = 0.0
+    x[:5, 4] = -0.0
+    bits = x.view(torch.int16).numpy().view(np.uint16)
+    vals = probe.bf16_bits_to_f32(bits)
+    assert np.array_equal(vals, x.float().numpy())
+    keys = probe.bf16_order_keys(bits)
+    order = np.argsort(vals[:, 0], kind="stable")
+    assert np.all(np.diff(keys[order, 0].astype(int)) >= 0)
+    rows = np.sort(rng.choice(400, 250, replace=False))
+    y = rng.random(250) < 0.3
+    t = rng.integers(1, 9, 250)
+    auc = probe.code_feature_auroc(bits, y, rows=rows, block=4)
+    rho = probe.code_feature_spearman(bits, t, rows=rows, block=3)
+    for f in range(10):
+        col = vals[rows, f]
+        assert auc[f] == pytest.approx(roc_auc_score(y, col), abs=1e-12)
+        ref = spearmanr(col, t).statistic if np.ptp(col) else 0.0
+        assert rho[f] == pytest.approx(ref, abs=1e-10)
+
+
+def test_select_top_ties_by_index_and_direction():
+    score, direction = probe.selection_scores("binary", np.array([0.5, 0.25, 0.75, 0.75, 0.375]))
+    assert probe.select_top(score, 3).tolist() == [1, 2, 3]
+    assert direction.tolist() == [1.0, -1.0, 1.0, 1.0, -1.0]
+
+
+# --- folds, shuffles, leakage -------------------------------------------------------------------------
+
+def test_shuffle_within_groups_keeps_multisets_and_is_deterministic():
+    rng = np.random.default_rng(0)
+    groups = rng.integers(0, 20, 500)
+    y = rng.integers(0, 3, 500)
+    a = probe.shuffle_within_groups(y, groups, np.random.default_rng([1, 0]))
+    b = probe.shuffle_within_groups(y, groups, np.random.default_rng([1, 0]))
+    assert np.array_equal(a, b) and not np.array_equal(a, y)
+    for g in range(20):
+        assert sorted(a[groups == g]) == sorted(y[groups == g])
+
+
+def test_make_folds_keep_groups_whole():
+    rng = np.random.default_rng(0)
+    groups = np.array([f"pep{i}" for i in rng.integers(0, 40, 600)])
+    y = rng.integers(0, 2, 600)
+    folds = probe.make_folds(y, groups)
+    assert len(folds) == 5
+    seen = {}
+    for i, (tr, te) in enumerate(folds):
+        assert not set(groups[tr]) & set(groups[te])
+        for g in set(groups[te]):
+            assert seen.setdefault(g, i) == i
+
+
+def test_selection_uses_training_folds_only():
+    rng = np.random.default_rng(0)
+    n = 400
+    y = rng.integers(0, 2, n)
+    train, test = np.arange(300), np.arange(300, 400)
+    dense = np.zeros((n, 3))
+    dense[300:, 0] = y[300:] * 5.0 + 1.0                 # perfect, but only in the test fold
+    dense[:300, 0] = rng.random(300)
+    dense[:, 1] = y * 1.0 + rng.random(n) * 1.5         # informative everywhere, weaker
+    dense[:, 2] = rng.random(n)
+    mats = probe.LayerMatrices(np.zeros((n, 2), np.uint16), sp.csr_matrix(dense))
+    _scores, sel = probe.run_fold("binary", mats, None, np.arange(n), y, train, test, probes=("sae_1",))
+    assert sel["sae"][0][0] == 1
+
+
+# --- bootstrap ---------------------------------------------------------------------------------------
+
+def test_weighted_metrics_equal_explicit_resampling():
+    rng = np.random.default_rng(0)
+    n = 60
+    score = rng.integers(0, 8, n).astype(float)         # ties
+    y = rng.integers(0, 2, n)
+    t = rng.integers(1, 6, n)
+    W = rng.integers(0, 3, (7, n))
+    auc = probe.weighted_auroc(score, y, W)
+    rho = probe.weighted_spearman(score, t, W)
+    for b in range(7):
+        idx = np.repeat(np.arange(n), W[b])
+        assert auc[b] == pytest.approx(roc_auc_score(y[idx], score[idx]), abs=1e-12)
+        assert rho[b] == pytest.approx(spearmanr(score[idx], t[idx]).statistic, abs=1e-10)
+
+
+def test_fold_multiplicities_deterministic_and_complete():
+    m1 = probe.fold_multiplicities([np.arange(5), np.arange(8)], n_boot=20)
+    m2 = probe.fold_multiplicities([np.arange(5), np.arange(8)], n_boot=20)
+    assert all(np.array_equal(a, b) for a, b in zip(m1, m2))
+    assert m1[0].shape == (20, 5) and np.all(m1[0].sum(1) == 5) and np.all(m1[1].sum(1) == 8)
+
+
+def test_recovered_fraction():
+    assert probe.recovered_fraction("binary", 0.8, 0.9) == pytest.approx(0.75)
+    assert probe.recovered_fraction("ordinal", 0.4, 0.8) == pytest.approx(0.5)
+
+
+# --- legibility ----------------------------------------------------------------------------------------
+
+def test_legibility_categories():
+    assert probe.legibility(False, -1, 0, 0.02) == "not decodable"
+    assert probe.legibility(True, -0.01, 0.02, 0.02) == "legible"
+    assert probe.legibility(True, -0.05, -0.01, 0.02) == "legible"         # SAE beats raw
+    assert probe.legibility(True, 0.021, 0.05, 0.02) == "not legible"
+    assert probe.legibility(True, 0.0, 0.03, 0.02) == "undetermined"
+    assert probe.headline("legible", "legible") == "single-feature legible"
+    assert probe.headline("not legible", "legible") == "legible with 16 features"
+    assert probe.headline("not legible", "undetermined") == "undetermined"
+
+
+def test_probe_sample_rule():
+    n = {c: 1024 for c in probe.PROBE_CHUNKS}
+    a = probe.probe_sample(n)
+    assert a == probe.probe_sample(n) and len(a) == 2400
+    assert 1 not in {c for c, _ in a}
+    for c in probe.PROBE_CHUNKS:
+        s = [x for cc, x in a if cc == c]
+        assert len(s) == 200 and s == sorted(set(s))
+    with pytest.raises(ValueError):
+        probe.probe_sample({**n, 0: 10})
+
+
+# --- encoding -----------------------------------------------------------------------------------------
+
+def _toy_sae(d_model=8, d_dict=12, seed=0):
+    torch.manual_seed(seed)
+    sae = SparseAutoencoder(d_model, d_dict, k=3, k_aux=0)
+    sae.b_enc.data = torch.randn(d_dict) * 0.3
+    sae.jumprelu_threshold = torch.tensor(0.2)
+    sae.eval()
+    return sae
+
+
+@pytest.mark.parametrize("batch", [1, 3, 64])
+def test_encode_rows_equals_dense_forward(batch):
+    sae = _toy_sae()
+    acts = (torch.randn(40, 8) + 0.3).to(torch.bfloat16)
+    rows = np.array([3, 4, 5, 10, 11, 30, 39])
+    bits, feats = probe.encode_rows(sae, acts, rows, batch=batch)
+    dense = sae.forward_inference(acts[torch.as_tensor(rows)].float())["features"].numpy()
+    np.testing.assert_allclose(feats.toarray(), dense, rtol=1e-5, atol=1e-6)   # BLAS: ulp-level by batch size
+    assert feats.nnz == int((dense != 0).sum())
+    assert np.array_equal(probe.bf16_bits_to_f32(bits), acts[torch.as_tensor(rows)].float().numpy())
+
+
+# --- end to end on a toy tree --------------------------------------------------------------------------
+
+AAS = "ACDEFGHKLMNPQRSTVWY"
+
+
+def _toy_tree(root: Path, n_per_chunk=8, chunks=(0, 52), d_model=8):
+    rng = np.random.default_rng(3)
+    (root / "extract" / "chunks").mkdir(parents=True)
+    (root / "annotation" / "labels").mkdir(parents=True)
+    for ci in chunks:
+        peps, mzs, ints, pmzs, t2s, pos = [], [], [], [], [], []
+        for s in range(n_per_chunk):
+            pep = "".join(rng.choice(list(AAS), 11)) + "K"
+            ions = [("b", 2, 1), ("b", 3, 1), ("b", 4, 1), ("y", 3, 1), ("y", 4, 1), ("y", 5, 1),
+                    ("b", 7, 1), ("y", 8, 1), ("y", 6, 2), ("b", 5, 2)]
+            peaks = [shift(ion_mz(pep, a, k, z), rng.uniform(-5, 5)) for a, k, z in ions]
+            peaks += list(rng.uniform(150, 1400, 10))
+            peaks = np.sort(np.array(peaks))
+            peps.append(pep)
+            mzs.append(torch.tensor(peaks, dtype=torch.float32))
+            ints.append(torch.tensor(rng.uniform(1, 100, len(peaks)), dtype=torch.float32))
+            pmzs.append((mass.fast_mass(pep) + 3 * 1.007276) / 3)
+            t2s += [s] * (len(peaks) + 1)
+            pos += list(range(len(peaks) + 1))
+        n_tok = len(t2s)
+        acts = torch.randn(n_tok, d_model).to(torch.bfloat16)
+        torch.save({"total_tokens": n_tok, "n_spectra": n_per_chunk, "token_to_spectrum": torch.tensor(t2s),
+                    "token_to_position": torch.tensor(pos), "spectrum_ids": [str(1000 * ci + s) for s in range(n_per_chunk)],
+                    "peptides": peps, "proforma_strings": peps, "modifications": [[] for _ in peps],
+                    "precursor_charges": torch.full((n_per_chunk,), 3), "precursor_mzs": torch.tensor(pmzs),
+                    "mz_arrays": mzs, "intensity_arrays": ints}, root / "extract" / "chunks" / f"meta_{ci:05d}.pt")
+        for L in probe.LAYERS:
+            torch.save({"activations": acts}, root / "extract" / "chunks" / f"acts_L{L}_{ci:05d}.pt")
+        peak_mzs = torch.zeros(n_tok)
+        for s in range(n_per_chunk):
+            r = [i for i in range(n_tok) if t2s[i] == s and pos[i] >= 1]
+            peak_mzs[r] = mzs[s]
+        z = torch.zeros(n_tok, dtype=torch.long)
+        torch.save({"total_tokens": n_tok, "token_labels": torch.zeros(n_tok, 2, dtype=torch.bool),
+                    "ion_type_ids": z, "ion_indices": z, "fragment_charges": z, "neutral_loss_ids": z,
+                    "peak_mzs": peak_mzs}, root / "annotation" / "labels" / f"chunk_{ci:05d}.pt")
+    (root / "extract" / "manifest.json").write_text(json.dumps({
+        "schema_version": EXTRACT_SCHEMA_VERSION, "n_chunks": len(chunks),
+        "chunks": [{"idx": ci, "meta": f"chunks/meta_{ci:05d}.pt",
+                    "activations": {str(L): f"chunks/acts_L{L}_{ci:05d}.pt" for L in probe.LAYERS}}
+                   for ci in chunks]}))
+    (root / "annotation" / "annotation_manifest.json").write_text(json.dumps({
+        "schema_version": ANNOTATION_SCHEMA_VERSION, "n_chunks": 60,
+        "chunks": [{"idx": i, "path": f"labels/chunk_{i:05d}.pt"} for i in range(60)],
+        "registry": {"names": ["a", "b"], "diagnostic": [], "family_of": {}}, "base_rates": {}}))
+    ckpt = root / "toy_instanovo.ckpt"
+    torch.save({"config": {"residues": {a: float(mass.std_aa_mass[a]) for a in AAS + "I"}
+                           | {"[UNIMOD:1]": 42.010565}}}, ckpt)
+    sae = _toy_sae(d_model=d_model)
+    (root / "sae" / "layer_2" / "seed_0").mkdir(parents=True)
+    torch.save({"schema_version": SAE_SCHEMA_VERSION, "d_model": d_model, "d_dict": sae.d_dict, "k": 3,
+                "k_aux": 0, "config": {}, "W_enc": sae.W_enc.data, "b_enc": sae.b_enc.data,
+                "W_dec": sae.W_dec.data, "b_dec": sae.b_dec.data, "jumprelu_threshold": sae.jumprelu_threshold,
+                "firing_count": sae.firing_count, "tokens_seen": 0},
+               root / "sae" / "layer_2" / "seed_0" / "checkpoint.pt")
+    return ckpt
+
+
+def test_end_to_end_toy_tree(tmp_path, monkeypatch):
+    monkeypatch.setattr(probe, "N_BOOT", 40)
+    monkeypatch.setattr(probe, "N_SHUFFLES", 2)
+    ckpt = _toy_tree(tmp_path)
+    summary = probe.build_labels(tmp_path, ckpt, log=lambda *_: None, crosscheck_n=4, n_decoys=3,
+                                 per_chunk=6, chunks=(0, 52))
+    od = probe.out_dir(tmp_path)
+    assert summary["crosscheck_ok"] and summary["n_spectra"] == 12
+    for name in ("sample.json", "labels_20ppm.parquet", "labels_10ppm.parquet", "crosscheck.json", "chance.csv",
+                 "labels_summary.json"):
+        assert (od / name).is_file(), name
+    labels = probe.load_labels(tmp_path, 20.0)
+    assert (labels["is_by"] == 1).sum() >= 12 * 8
+    assert json.loads((od / "sample.json").read_text())["schema_version"] == PROBE_LABELS_SCHEMA_VERSION
+    out = probe.run_probes(tmp_path, layers=(2,), log=lambda *_: None)
+    assert out["schema_version"] == PROBE_RESULTS_SCHEMA_VERSION
+    import csv
+    res = list(csv.DictReader(open(od / "probe_results.csv")))
+    assert len(res) == len(probe.ATTRIBUTES) * len(probe.CONFIGS) * len(probe.PROBES)
+    leg = list(csv.DictReader(open(od / "legibility.csv")))
+    assert len(leg) == len(probe.ATTRIBUTES) * len(probe.CONFIGS)
+    assert {r["headline"] for r in leg} <= {"single-feature legible", "legible with 16 features", "not legible",
+                                            "undetermined", "not decodable"}
+    prim = [r for r in res if r["grouping"] == "spectrum" and r["tol_ppm"] == "20.0"]
+    assert all(int(r["n_null"]) == 2 for r in prim)

@@ -25,6 +25,8 @@ dependencies = [
     "spectrum-utils>=0.4.2",  # theoretical fragment ions   (annotate.py)
     "datasets>=3.5.0",        # nine-species split merge    (run_pipeline.sh)
     "openai>=3.1.0",
+    "scikit-learn>=1.6",      # probes, grouped folds        (probe.py)
+    "pyteomics>=4.7",         # independent b/y cross-check (probe.py)
 ]
 
 # torch is exposed through mutually exclusive extras so a CPU install does not

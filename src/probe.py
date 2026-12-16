@@ -26,6 +26,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -265,6 +266,22 @@ def _bin_name(lo, hi) -> str:
 
 # --- Independent cross-check (pyteomics) -----------------------------------------------------
 
+_INLINE_MOD_RE = re.compile(r"\([+-]?[0-9.]+\)")
+
+
+def bare_sequence(stored_peptide: str, proforma: str) -> str:
+    """The unmodified residue sequence. Some chunks store `peptides` with the
+    dataset's inline modifications ("IIGDAAKN(+.98)QAAINPR"; local chunks 520
+    and 572), so it is taken from the ProForma residue tokens and must equal
+    the stored peptide with its "(...)" tags removed; anything else raises."""
+    import annotate
+    from_proforma = "".join(t[0] for t in annotate.proforma_residue_tokens(proforma) if t[0].isalpha())
+    stripped = _INLINE_MOD_RE.sub("", stored_peptide)
+    if stripped != from_proforma or not stripped.isalpha() or not stripped.isupper():
+        raise ValueError(f"peptide {stored_peptide!r} does not match ProForma {proforma!r}")
+    return from_proforma
+
+
 def pyteomics_fragments(peptide: str, modifications: list[dict], cap: int,
                         formulas: dict[str, str] = CROSSCHECK_MOD_FORMULAS) -> list[tuple[str, int, int, float]]:
     """(series, k, charge, m/z) of every b/y ion, k = 1..L-1, charges 1..cap,
@@ -437,7 +454,8 @@ def build_labels(root: Path, checkpoint: Path, log=print, crosscheck_n: int | No
             raise RuntimeError(f"chunk {c}: labels do not align with the extract metadata")
         timings["load"] += time.perf_counter() - t0
         for (cc, s) in [x for x in sample if x[0] == c]:
-            pep, prof, mods = meta["peptides"][s], meta["proforma_strings"][s], meta["modifications"][s]
+            prof, mods = meta["proforma_strings"][s], meta["modifications"][s]
+            pep = bare_sequence(meta["peptides"][s], prof)
             mz, inten = meta["mz_arrays"][s], meta["intensity_arrays"][s]
             pmz, z = float(meta["precursor_mzs"][s]), int(meta["precursor_charges"][s])
             sid = int(meta["spectrum_ids"][s])

@@ -145,6 +145,16 @@ def test_pyteomics_crosscheck_agrees_and_catches_a_wrong_mass():
     assert probe.compare_matches(cands, pm2, ppm2, 20.0)["fatal"]
 
 
+def test_bare_sequence_strips_inline_mods_and_checks_proforma():
+    assert probe.bare_sequence("IIGDAAKN(+.98)QAAINPR", "IIGDAAKN[+0.98]QAAINPR") == "IIGDAAKNQAAINPR"
+    assert probe.bare_sequence("AC(+57.02)C(+57.02)SR", "AC[+57.02]C[+57.02]SR") == "ACCSR"
+    assert probe.bare_sequence("PEPTIDEK", "PEPTIDEK") == "PEPTIDEK"
+    with pytest.raises(ValueError):
+        probe.bare_sequence("PEPTIDEK", "PEPTIDER")
+    with pytest.raises(ValueError):
+        probe.bare_sequence("PEN(ox)K", "PEN[+15.99]K")
+
+
 def test_compare_matches_boundary_is_not_fatal():
     cands = [[cand("b", 2)]]
     res = probe.compare_matches(cands, set(), {(0, "b", 2, 1): 20.004}, 20.0)

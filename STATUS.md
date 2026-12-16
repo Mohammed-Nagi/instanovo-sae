@@ -11,8 +11,8 @@ with honest labels and evidence indicators (association, causal and
 description coverage, with their effect sizes), and ablate a feature to see the effect
 on each predicted residue.
 
-Open, in order: V1-5, V1-6, V1-2c (when API credit is
-available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V1-4b, V1-4c.
+Open, in order: V1-8, V1-6, V1-2c (when API credit is
+available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V1-4b, V1-4c, V1-5.
 
 - [x] **V1-1 Hub inventory** — `src/analysis.py`, output `analysis/hubs.csv`.
       From existing per-feature ablations in each layer's report.json: rank by
@@ -1485,6 +1485,184 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
       - No section on the inspector tool or dashboard. It must state which
         InstaNovo version the SAEs explain (v1.1.0; backlog item on v1.2.0).
 
+- [ ] **V1-8 Representational probing** — pre-registration (2026-12-16;
+      nothing has been run on the data). Question: do the SAEs represent b/y
+      fragment structure *legibly*, i.e. do a few SAE features decode an
+      attribute almost as well as the full raw encoder activation? V1-3b
+      tested concept labels and V1-4c causal direction; neither tested
+      representational content against a ground truth we trust (Findings 9,
+      10). No API, GPU or cluster; the tool is unchanged. Out of scope (they
+      depend on this result): group-level causal interventions, linking
+      attributes to decoder choices, external data. Nothing after this commit
+      may change sections A–D; any change is logged as a deviation with its
+      reason.
+
+      A. Ground truth, b and y ions only.
+      - spectrum_utils via `annotate.run_spectrum_utils`, `ion_types="by"` (no
+        internal, immonium, precursor or a ions), 20 ppm, `max_isotope` 0,
+        neutral losses off, `max_ion_charge = min(2, max(1, z − 1))` passed
+        explicitly and recorded per spectrum (z = precursor charge). Input:
+        the stored processed peaks (`meta["mz_arrays"]`) and the label
+        ProForma, as in the label audit. All candidates per peak
+        (`return_candidates=True`).
+      - Per peak token (position ≥ 1; the latent token is excluded):
+        `is_by`; `series` (y = 1, b = 0); `index` k (ordinal); `charge`
+        (2+ = 1, 1+ = 0); `ladder`.
+      - Populations: composition-determined b/y peaks (y1, b_{L−1};
+        `annotate.is_composition_determined`) are dropped from every
+        population (they are m/z windows, Finding 9); a sensitivity run
+        keeps them as is_by positives. is_by: all remaining peak tokens.
+        series, index, ladder: b/y-positive peaks. charge: b/y-positive peaks
+        of spectra with z ≥ 3 (the only ones that can have 2+ fragments under
+        the cap). A peak whose candidates disagree on an attribute (e.g. it
+        matches both a b and a y ion) is excluded from that attribute's
+        population and counted; it stays an is_by positive.
+      - Ladder: a b/y peak in series s at charge z is a ladder member if
+        another peak labelled s at charge z (a composition-determined one
+        included) lies one residue mass away:
+        |Δmz − m_r / z| ≤ tol · 1e-6 · (mz_a + mz_b) for some residue r of
+        InstaNovo's own table (the checkpoint config's `residues`), modified
+        residues included (C+57, M+16, N/Q+0.98, phospho S/T/Y), N-terminal
+        tags ([UNIMOD:1/5/385]) excluded. Reported as a check: agreement with
+        the index-adjacent definition (k ± 1) and the number of non-adjacent
+        mass-step pairs (e.g. GG ≈ N).
+      - Cross-check: 300 sample spectra (`default_rng(1)` subset) against an
+        independent calculation. Peptide and modifications from the stored
+        `peptides` / `modifications` (not the ProForma string); residue
+        masses `pyteomics.mass.std_aa_mass`, modification deltas from pyteomics
+        `Composition` formulas (CAM H3C2NO, Ox O, Deam H-1N-1O1), not
+        `annotate.TRACKED_PTMS`; ion m/z `pyteomics.mass.fast_mass`; brute-force
+        matching of every (peak, ion) pair with spectrum_utils' ppm
+        definition (obs − theo) / theo · 1e6. The match sets (peak, series, k,
+        charge) must be identical at 20 and 10 ppm; a disagreement more than
+        0.01 ppm from the tolerance stops the run; boundary cases are listed.
+        Not fully independent: spectrum_utils itself takes residue masses
+        from `pyteomics.mass.std_aa_mass`, so InstaNovo's table is compared as
+        a third source (max |Δ| reported; expected ≤ 1e-5 Da).
+      - Chance rates, the existing decoy method (label audit): 20 decoys per
+        spectrum (`annotate.peptide_decoys`, C-terminal residue fixed,
+        `default_rng([0, spectrum_id])`), annotated with the same settings;
+        chance fraction = Σ decoy mean / Σ true count, composition-determined
+        peaks excluded on both sides; bootstrap 95% CI over spectra, 2,000
+        resamples (`analysis.ratio_ci`). For is_by (b, y, both), charge 2+,
+        ladder, and index bins 2–4 / 5–8 / ≥ 9. Peptides that cannot give 20
+        decoys are counted and excluded from chance only.
+      - Contamination, reported, not corrected: is_by negatives that match a
+        b/y ion with an H2O/NH3 loss or at ¹³C isotope 1 (one extra candidate
+        run, as in Finding 9(2)).
+      - Sensitivity: everything relabelled at 10 ppm (labels, chance, all
+        probes except the shuffle nulls). Conclusions "change" if any
+        (attribute, layer) category in C differs.
+
+      B. Probes, per attribute (is_by, series, index, charge, ladder) and
+      layer (2/4/6/8).
+      - Inputs: raw = the stored bf16 layer output cast to float32 (768); SAE
+        = `forward_inference(x)["features"]` (JumpReLU, 12,288), kept as a
+        sparse matrix for the sampled tokens only, encoded in batches of
+        ≤ 4,096 tokens (never a full [n_tokens, 12288] matrix).
+      - Folds: `StratifiedGroupKFold(5, shuffle=True, random_state=0)`,
+        grouped by spectrum (primary) and by peptide (bare sequence, I = L;
+        check); stratified on the attribute (index: bins 1–4 / 5–8 / ≥ 9);
+        the same folds for every probe of an (attribute, layer, grouping).
+      - Selection on the training folds only: binary attributes by
+        |AUROC − 0.5| (direction recorded), index by |Spearman ρ|; computed
+        with zeros tied; ties broken by feature id.
+      - Probes: (1) SAE-1: the top feature, its signed activation is the
+        score, no fit. (2) SAE-16: the top 16 → standardised on the
+        training fold → `LogisticRegression(L2, C=1.0, lbfgs,
+        max_iter=2000)`, index `Ridge(alpha=1.0)`. (3) Raw dense: all 768
+        dims, the same model; the reference for "legible". (4) Raw-1 and
+        raw-16: the same selection on raw units (neuron-basis control).
+        (5) Input-only: `HistGradientBoosting{Classifier,Regressor}`
+        (defaults, random_state 0) on peak m/z, log intensity, intensity rank,
+        rank / n peaks, precursor m/z, precursor charge, precursor neutral
+        mass, m/z ÷ neutral mass; once per attribute. No tuning.
+      - Metric: AUROC (binary), Spearman ρ (index); per probe the mean of the
+        5 test-fold values (1-feature scales differ between folds, so scores
+        are not pooled). 95% percentile CI: bootstrap over spectra, 2,000
+        resamples, `default_rng(0)`, resampling spectra within each test
+        fold; paired (the same resamples for every probe of an attribute,
+        layer and grouping).
+      - Label-shuffle null: labels permuted within each spectrum (each
+        spectrum keeps its label multiset), 10 shuffles,
+        `default_rng([1, i])`; the full pipeline (selection + fit) rerun for
+        every probe; spectrum grouping, 20 ppm only. Null mean and max per
+        probe.
+
+      C. "Legible" (per attribute and layer; spectrum-grouped folds, 20 ppm).
+      M = metric, R = raw dense, S_k = SAE-k (k = 1, 16),
+      g_k = M(R) − M(S_k) with its paired 95% CI.
+      1. Decodable: the CI lower bound of M(R) exceeds the maximum of R's 10
+         shuffled values. Otherwise "not decodable", legibility not assessed.
+      2. δ = 0.02 for AUROC, 0.04 for ρ (Somers' D = 2·AUROC − 1 is on the
+         rank-correlation scale). A judgement call: at high AUROC (0.99 vs
+         0.97) δ allows three times the error rate.
+      3. At k: legible = decodable and CI upper of g_k ≤ δ (S_k may beat R);
+         not legible = CI lower of g_k > δ; undetermined otherwise.
+      4. Headline: "single-feature legible" if k = 1 is legible, else
+         "legible with 16 features" if k = 16 is, else the k = 16 category.
+      5. Reported beside the categories, not part of them: every estimate with
+         its CI; the attribute's chance fraction; S16 − raw-16 (basis); R −
+         input-only (beyond the input); S16 − input-only; and for each SAE
+         probe the fraction of raw dense's above-chance performance it
+         recovers, (M(S) − 0.5) / (M(R) − 0.5) for AUROC and M(S) / M(R) for
+         ρ.
+      6. Robustness: the same category table under peptide grouping and at
+         10 ppm, with the 20 ppm spectrum-grouped decodability (no nulls run
+         there); every changed cell listed.
+      7. 40 (attribute, layer, k) decisions with 95% CIs: about 2
+         miscategorised cells would be unremarkable.
+      Legible means decodable, not used: no causal claim. A high chance
+      fraction caps the achievable AUROC.
+
+      D. Data.
+      - The 12 local chunks with all four layers: 0, 52, 104, 156, 208, 260,
+        312, 364, 416, 468, 520, 572 (chunk 1 has L2/L4 only and is excluded,
+        so every layer sees the same spectra).
+      - Sample: 200 spectra per chunk, `np.random.default_rng(0)` (choice
+        without replacement per chunk, in chunk order, sorted): 2,400
+        spectra, ~264k peak tokens. The size is fixed; the pilot only gates
+        go/no-go (> 6 h extrapolated → stop and ask, no silent re-sizing).
+      - Streaming through `evaluate.ChunkStream`, one chunk and one layer at a
+        time, keeping only the sampled tokens; no activation cache on disk.
+      - Caveats stated with the results: none of the 12 chunks is an SAE
+        validation chunk (17, 116, 135, 141, 230, 292, 316, 397, 448, 462,
+        489, 495), so every probed spectrum was SAE training data (Finding 7);
+        one dataset (yeast, nine-species); activations from the stored bf16
+        extraction. Generalisation to unseen spectra or other data is
+        untested.
+
+      E. Files (decided 2026-12-16): new module `src/probe.py` holds all V1-8
+      code (labels, ladder, cross-check, chance, sampling, streaming encode,
+      selection, probes, bootstrap, legibility). `analysis.py` gets only the
+      CLI entry points `--probe-labels` and `--probe` (with `--pilot`,
+      `--max-rss-gb`). `annotate.run_spectrum_utils` gets two additive flags,
+      `max_ion_charge=None` and `neutral_losses=NEUTRAL_LOSSES` (defaults
+      unchanged). `instanovo_io.residue_mass_table(checkpoint)` reads the
+      residue table. `schema.py`: `PROBE_LABELS_SCHEMA_VERSION`,
+      `PROBE_RESULTS_SCHEMA_VERSION` = 1. scikit-learn and pyteomics are
+      declared in pyproject unless the lock would change any existing
+      package's version, in which case they stay transitive (reported).
+      Tests on toy inputs in `tests/test_probe.py`.
+
+      F. Outputs, `analysis/v1_8/`: `sample.json`, `labels_{20,10}ppm.parquet`
+      (per peak token), `crosscheck.json`, `chance.csv`, `probe_results.csv`,
+      `legibility.csv`, `selected_features.csv` (with dictionary context),
+      `summary.json` (settings, timings, RSS, input sha256, caveats). < 30 MB.
+
+      G. Runtime and memory (estimates): `--probe-labels` 10–15 min;
+      `--probe` ~2.5–3.5 h (per layer: encode 1–2 min, selection ~15 min,
+      raw dense fits ~15 min, bootstrap ~3 min; input-only ~5 min once).
+      Peak RSS ~2.5 GB, one layer at a time, guard `--max-rss-gb 3.5`, run
+      detached (`python -m detached`). A pilot (`--pilot`: layer 2, is_by,
+      one fold of each probe, extrapolated) runs first; stop and show the
+      estimate before the full run.
+
+      Commits: (1) this pre-registration; (2) code: b/y ground truth, ladder,
+      cross-check, chance; (3) code: probes; (4) results. Sequence: commit 1
+      → code → `--probe-labels` (stop if the cross-check disagrees) →
+      `--pilot` (stop, show the estimate) → full run → commit 4.
+
 ## v1.1
 
 - [ ] **V1.1-1 Global importance** — AtP over ~500 local spectra for all
@@ -2172,3 +2350,4 @@ secondary evidence, shown with their F1dom and chance fraction.
 - 2026-11-25 — V1-4c exploratory H7 sweep recorded in full under V1-4c (two top-10 tables, per-peak joints, interpretation, activation as a screen: 8 of the 20 largest effects lie outside the top 8 by activation, limits). Backlog: pre-registered H7 peak-shift test (y10–y15 shifted by ±0.036 Da, no SAE), high priority after V1-6. No code or runs.
 - 2026-11-26 — V1-5 pre-registration and spec committed under V1-5 (no code, no runs): decisions D1–D4 (10-row demo set incl. H5 labelled a notation choice; K = 20 examples, one per spectrum; label-peptide context; outputs in `analysis/v1_5/` and `dictionary/`), the seeded random-sample rule for the screen (chunks 520/572, `default_rng(0)`, longest prefix ≤ 9 h under a frozen cost model), screen definitions (a)–(c) with bootstrap over spectra, steps 1–5, files, tests, commits. Demo ablations are live in the dashboard; no global exhaustive scope. Four backlog items added.
 - 2026-11-27 — V1-5 done. Code in `c3ab241`, `7a0af40`, `b101794` (Dev 1: float32 tolerance for intensities in the peak check) and `37c1c9f` (memory guard, `screen-verify`, `detached` launcher with exit-code logging). Steps 1–5 run as pre-registered: demo set reproduced; screen sample 16 rows (7.95 h predicted, 8.02 h measured); 64 exhaustive local-ablation files; feature examples and fit reference; screen statistics with bootstrap CIs (results under V1-5). Step 4 was interrupted once by a window-CLOSE event (one partial file lost) and resumed, recomputing only the 7 missing files. Step 3 was stopped once for low system memory, then rerun detached with the new `--max-rss-gb` guard (peak RSS 3.90 GB vs the plan's < 2 GB). Step 3's exit code was not captured (completion shown by its final log line and output checks). Verifications 1–6 pass; 2 and 3 by `screen-verify`. 262 tests pass.
+- 2026-12-16 — V1-8 (representational probing) pre-registered under V1-8 (no code, no runs): b/y-only ground truth (20 ppm, losses off, max_ion_charge min(2, max(1, z−1)), mass-step ladder from InstaNovo's residue table), pyteomics cross-check, decoy chance rates, 10 ppm sensitivity; SAE-1 / SAE-16 / raw dense / raw-1 / raw-16 / input-only probes, spectrum- and peptide-grouped folds, bootstrap over spectra, within-spectrum shuffle null; "legible" = decodable and the SAE-vs-raw gap's CI upper ≤ δ (0.02 AUROC, 0.04 ρ); sample 200 spectra × 12 chunks. Code goes in a new `src/probe.py` (approved). The open list now leads with V1-8 and marks V1-5 done.

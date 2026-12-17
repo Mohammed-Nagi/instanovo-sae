@@ -1684,6 +1684,15 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
         Test: a toy run hard-killed mid-write in a subprocess and resumed in
         another gives byte-identical CSVs, summary (timings aside) and unit
         files.
+      - 2026-12-17, code record. `summary.json` (and `pilot.json`) record
+        the code at the start and end of the run: git HEAD, uncommitted
+        paths under `src/`, and the sha256 of `src/probe.py`, plus
+        `changed_during_run`. `--pilot-out` writes a pilot elsewhere.
+        **`src/probe.py` must not change while a probe run is in progress or
+        has unfinished units:** unit fingerprints cover the inputs and
+        settings, not the code, so a resumed run would silently mix units
+        from two versions. To change the code, finish the run first, or move
+        `analysis/v1_8/units/` away and start over.
 
 ## v1.1
 

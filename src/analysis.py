@@ -1650,6 +1650,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--pilot", action="store_true",
                         help="with --probe: layer 2, is_by, one fold of each probe, timed and extrapolated "
                              "-> analysis/v1_8/pilot.json")
+    parser.add_argument("--pilot-out", type=Path, default=None,
+                        help="with --probe --pilot: write the pilot here instead of analysis/v1_8/pilot.json")
     parser.add_argument("--max-rss-gb", type=float, default=None,
                         help="with --probe: log RSS after every chunk and step, stop above this limit")
     parser.add_argument("--parquet", type=Path, default=None, help="--demo-set: the HF nine-species test parquet")
@@ -1667,7 +1669,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.probe:
         import probe
         layers = tuple(args.layers)
-        out = probe.run_probes(args.root, layers=layers, max_rss_gb=args.max_rss_gb, pilot=args.pilot)
+        out = probe.run_probes(args.root, layers=layers, max_rss_gb=args.max_rss_gb, pilot=args.pilot,
+                               pilot_out=args.pilot_out)
         print(json.dumps(out if args.pilot else {k: out[k] for k in ("timings_s", "n_raw_dense_not_converged")},
                          indent=1, default=float))
         return

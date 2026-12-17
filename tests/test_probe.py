@@ -544,3 +544,19 @@ def test_unit_round_trip_and_unreadable_unit(tmp_path):
     p.write_bytes(b"PK\x03\x04partial")
     with pytest.raises(RuntimeError, match="unreadable"):
         probe.load_unit(p, "fp1")
+
+
+def test_summary_records_code_and_pilot_writes_where_told(tmp_path, monkeypatch):
+    monkeypatch.setattr(probe, "N_BOOT", 40)
+    monkeypatch.setattr(probe, "N_SHUFFLES", 2)
+    _labelled_toy(tmp_path, monkeypatch)
+    out = probe.run_probes(tmp_path, layers=(2,), log=lambda *_: None)
+    code = out["code"]
+    assert len(code["start"]["commit"]) == 40 and code["changed_during_run"] is False
+    assert code["start"]["probe_py_sha256_16"] == probe.sha256_16(Path(probe.__file__))
+    assert json.loads((probe.out_dir(tmp_path) / "summary.json").read_text())["code"] == code
+    target = tmp_path / "analysis" / "v1_8" / "pilot_rerun" / "pilot.json"
+    pil = probe.run_probes(tmp_path, layers=(2,), log=lambda *_: None, pilot=True, pilot_out=target)
+    assert target.is_file() and not (probe.out_dir(tmp_path) / "pilot.json").exists()
+    assert json.loads(target.read_text())["fold0_metrics"] == pil["fold0_metrics"]
+    assert pil["code"]["commit"] == code["start"]["commit"]

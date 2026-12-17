@@ -1305,6 +1305,24 @@ def run_fingerprint_parts(root: Path) -> dict:
     return parts
 
 
+def code_state() -> dict:
+    """The code a run used: git HEAD, uncommitted paths under src/, and the
+    sha256 of src/probe.py (unit fingerprints cover inputs and settings, not
+    code, so the summary records the code at the start and at the end)."""
+    import subprocess
+    repo = Path(__file__).resolve().parents[1]
+    out: dict = {"probe_py_sha256_16": sha256_16(Path(__file__).resolve())}
+    try:
+        out["commit"] = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True,
+                                       check=True).stdout.strip()
+        out["uncommitted_src"] = sorted(
+            line[3:] for line in subprocess.run(["git", "status", "--porcelain", "--", "src"], cwd=repo,
+                                                capture_output=True, text=True, check=True).stdout.splitlines())
+    except (OSError, subprocess.CalledProcessError) as exc:
+        out["commit"] = f"unavailable: {exc}"
+    return out
+
+
 def _json_default(o):
     if isinstance(o, np.bool_):
         return bool(o)
@@ -1394,13 +1412,15 @@ def _fold_units(udir, fp, scope, task, mats, F_in, cfg, probes, a, grouping, tol
     return {p: float(np.mean(v)) for p, v in fold_metrics.items()}, sels
 
 
-def run_probes(root: Path, layers=None, log=print, max_rss_gb: float | None = None, pilot: bool = False
-               ) -> dict:
-    """The probe stage (or, with pilot=True, the timed pilot). See the module docstring.
+def run_probes(root: Path, layers=None, log=print, max_rss_gb: float | None = None, pilot: bool = False,
+               pilot_out: Path | None = None) -> dict:
+    """The probe stage (or, with pilot=True, the timed pilot, written to
+    pilot_out or analysis/v1_8/pilot.json). See the module docstring.
     Resumable: see "Resumable units" above."""
     import schema
     import train
     t_start = time.perf_counter()
+    code_at_start = code_state()
     layers = LAYERS if layers is None else tuple(layers)
     root = Path(root)
     od = out_dir(root)
@@ -1414,7 +1434,7 @@ def run_probes(root: Path, layers=None, log=print, max_rss_gb: float | None = No
     timings: dict = defaultdict(float)
 
     if pilot:
-        return _pilot(root, base, labels_by_tol, F_in, log, max_rss_gb, t_start)
+        return _pilot(root, base, labels_by_tol, F_in, log, max_rss_gb, t_start, pilot_out, code_at_start)
 
     t0 = time.perf_counter()
     cfgs = prepare_configs(labels_by_tol)
@@ -1522,8 +1542,10 @@ def run_probes(root: Path, layers=None, log=print, max_rss_gb: float | None = No
     _write_csv_atomic(od / "probe_results.csv", results_rows)
     _write_csv_atomic(od / "legibility.csv", leg)
     _write_csv_atomic(od / "selected_features.csv", selected_rows)
+    code_at_end = code_state()
     summary = {
         "schema_version": schema.PROBE_RESULTS_SCHEMA_VERSION,
+        "code": {"start": code_at_start, "end": code_at_end, "changed_during_run": code_at_start != code_at_end},
         "settings": {"configs": [list(c) for c in CONFIGS], "primary": list(PRIMARY_CONFIG), "k": K_SPARSE,
                      "folds": f"StratifiedGroupKFold({N_FOLDS}, shuffle=True, random_state={FOLD_SEED})",
                      "n_boot": N_BOOT, "boot_seed": BOOT_SEED, "n_shuffles": N_SHUFFLES,
@@ -1544,7 +1566,7 @@ def run_probes(root: Path, layers=None, log=print, max_rss_gb: float | None = No
     return summary
 
 
-def _pilot(root, base, labels_by_tol, F_in, log, max_rss_gb, t_start) -> dict:
+def _pilot(root, base, labels_by_tol, F_in, log, max_rss_gb, t_start, pilot_out=None, code=None) -> dict:
     """Layer 2, is_by, primary config, fold 0: every probe once, plus the
     bootstrap of one probe on that fold; extrapolated to the full run."""
     import train
@@ -1599,5 +1621,7 @@ def _pilot(root, base, labels_by_tol, F_in, log, max_rss_gb, t_start) -> dict:
                        "input_only": est_input, "total": est_total},
         "estimate_h": est_total / 3600, "memory": mem,
     }
-    _atomic_write_text(out_dir(root) / "pilot.json", json.dumps(out, indent=1, default=float))
+    out["code"] = code
+    _atomic_write_text(Path(pilot_out) if pilot_out is not None else out_dir(root) / "pilot.json",
+                       json.dumps(out, indent=1, default=float))
     return out

@@ -1694,6 +1694,78 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
         from two versions. To change the code, finish the run first, or move
         `analysis/v1_8/units/` away and start over.
 
+      Amendment 1 (2026-12-17, during the full run, before any full-run
+      result was read). Seen so far: the pilot (L2, is_by, fold 0) and the
+      run log's step timings and memory. Decision rules for reading the
+      results. Sections A–D and the categories in C.3–4 are unchanged; this
+      adds one reported quantity (f_I) and a reading of the reported
+      quantities.
+      - Order. This ladder of outcomes is read before the category table,
+        and for the `ladder` attribute first (the relational one), then for
+        the other attributes with the same rules. Per layer; SAE = SAE-16
+        (SAE-1 reported beside it); spectrum grouping, 20 ppm. A cell that is
+        not decodable (C.1) is not read.
+        - (a) R > input-only, and the SAE features recover most of that gain
+          → positive: the encoder computes relational fragmentation
+          structure, and SAE features expose it.
+        - (b) R > input-only, but the SAE features do not recover it → the
+          encoder computes it; the SAE does not isolate it.
+        - (c) R ≈ input-only → run the fault checks before interpreting.
+      - R vs input-only (I), from the reported paired CI of R − I, with the
+        registered δ (0.02 AUROC, 0.04 ρ):
+        - R > I: CI lower bound > δ.
+        - R ≈ I: the whole CI within [−δ, δ].
+        - R < I: CI upper bound < −δ. Read as (c) too: the linear readout
+          falls short of what the input-only learner gets from the input.
+        - Otherwise: undetermined; reported, no fault checks.
+      - "Most of the gain". The fraction already reported (C.5) does not
+        express it: it measures recovery of R's above-chance performance,
+        (M(S) − 0.5)/(M(R) − 0.5), not of R's gain over the input. The two
+        can disagree in sign: in the pilot (L2 is_by fold 0) that fraction
+        is 0.88 for SAE-16, while SAE-16 is below input-only. So this
+        amendment adds f_I = (M(S16) − M(I)) / (M(R) − M(I)) (the same form
+        for ρ).
+        - Point estimate and 95% CI per resample, from the bootstrap vectors
+          already saved in the aggregate units (paired; nothing is rerun).
+          Computed after the run, since `probe.py` is frozen during it.
+        - It is only read when R > I, i.e. M(R) − M(I) > δ, so the
+          denominator stays away from 0.
+        - (a): CI lower bound of f_I > 0.5. (b): CI upper bound < 0.5.
+          Between: "(a) or (b), undetermined".
+        - f_I is a reported quantity, like the C.5 fraction. It does not
+          enter the legible / not legible / undetermined categories, which
+          stay as registered.
+      - Fault checks: only after a null ((c)), one attempt each, no tuning.
+        Same folds, spectrum grouping, 20 ppm, paired bootstrap; each is
+        compared with I by the rule above. Neither is in the registered set:
+        the only registered nonlinear model is input-only's learner on the 8
+        input features, and the registered probes see the peak token alone.
+        1. Small nonlinear probe on raw dense:
+           `HistGradientBoosting{Classifier,Regressor}` (defaults,
+           random_state 0; the input-only learner) on the 768 raw dims of
+           the peak token.
+        2. Context tokens: the peak token concatenated with its spectrum's
+           latent token (position 0) at the same layer, 1,536 raw dims, the
+           registered linear model. There is no precursor token at layers
+           2–8: InstaNovo prepends the precursor embedding (mass encoding +
+           charge embedding) after the last encoder layer
+           (`instanovo/transformer/model.py`, `_encoder`). That embedding is
+           a fixed function of precursor m/z and charge, so the check
+           appends those inputs instead (precursor m/z, charge, neutral
+           mass).
+        - If a check moves the cell to R > I, it is reported as a
+          post-null check with that probe as the reference, not as the
+          primary result. If both stay ≈, (c) stands: at that layer the
+          encoder exposes nothing beyond the input to these probes.
+      - Limitations, not checks (no reruns): one SAE seed per layer
+        (seed_0). The SAE training corpus includes InstaNovo's test split,
+        and every probed spectrum was SAE training data (Finding 7).
+      - Code record. This commit moves HEAD during the run, so
+        `summary.json` will show `changed_during_run` = true; this is
+        expected. The results will give the start and end sha256 of
+        `src/probe.py` and confirm that the commits between the two HEADs
+        touch `STATUS.md` only.
+
 ## v1.1
 
 - [ ] **V1.1-1 Global importance** — AtP over ~500 local spectra for all
@@ -1977,6 +2049,13 @@ stated, with the tests that show it (V1-4a's in `tests/test_inspector_runtime.py
   package version changed. Tests: `tests/test_probe.py`.
 
 ## Backlog (after v1; do not start early)
+
+V1-8 code:
+- `probe.code_state` sets `changed_during_run` by comparing git HEAD. It should compare file hashes instead (`src/probe.py` and the other modules the run imports), so that a docs-only commit during a run does not set it.
+- `build_dictionary.memory_check` reads the working set at step boundaries. On Windows the working set is trimmed under pressure, so the check misses peaks (V1-8: it read 0.51 GB right after an 8.10 GB peak). Guard on peak or private bytes, or check inside long steps.
+
+Data:
+- Candidate Finding 11 (inline modifications in stored `peptides`, 3.9% of the corpus, chunks 515–624): measure the impact by re-annotating the affected local spectra (chunks 520/572) with the bare sequence and diffing the stored labels; then decide on a fix (bare sequence in `extract._read_dataset_row`, or a guard in `annotate`) and whether the stored annotation, label audit, dictionary examples and descriptions need regenerating.
 
 High priority after V1-6:
 - Pre-registered peak-shift test for H7 (row 43804): shift the true-only y10–y15 peaks by ±0.036 Da (towards an exact Q match / further away), recompute M with no SAE involvement, to test whether InstaNovo resolves the ~20 ppm K/Q difference. Fix the shifts, peaks and prediction before running. (From the V1-4c exploratory sweep: the y peaks lie 0–6 ppm from K and 18–28 ppm from Q.)
@@ -2353,6 +2432,32 @@ interpretation of features. Measured effects (exact ablation, V1-4b), feature
 examples (V1-5) and blinded descriptions must; concept associations are
 secondary evidence, shown with their F1dom and chance fraction.
 
+**11 (candidate; count only, impact not measured). Stored `peptides` carry
+inline modifications for 3.9% of the corpus.** `extract._read_dataset_row`
+stores the dataset's `sequence` column as `peptides`. In the nine-species
+benchmark that column is bare in train (499,402 rows) and validation
+(28,572), but in the test split it equals `modified_sequence`. 24,849 of
+111,312 test rows (22.3%) carry inline deltas such as `M(+15.99)` or
+`N(+.98)`; no other format occurs. The corpus is train + validation + test
+in that order (639,286 rows, 625 chunks), so the affected spectra are
+24,849 of 639,286 (3.9%), all in chunks 515–624. Locally that means chunks
+520 and 572 (138 and 247 of 1,024; `peptides` equals the dataset column row
+for row). The ProForma strings and modification lists are correct.
+
+Code that treats the field as bare, and so is affected for these spectra:
+- the stored annotation (`annotate.annotate_spectrum`, chunk annotator):
+  - peptide length (length buckets in `compute_spectrum_concepts`; the
+    composition-determined flag);
+  - the cleavage concepts, which index `peptide[site]`;
+  - the legacy PTM lookup, which reads `peptide[position − 1]`;
+- the label audit's `length` column (`analysis.py`);
+- the example annotations in `build_dictionary --examples`;
+- the peptide shown in description prompts (`interpret.py`).
+
+V1-8 is not affected: `probe.bare_sequence`, `8a498f6`. How many stored
+labels change has not been measured (backlog: re-annotate the affected
+spectra with the bare sequence and diff).
+
 ## Log
 
 - 2026-11-20 — Review of paper, thesis and repo; findings above.
@@ -2401,3 +2506,7 @@ secondary evidence, shown with their F1dom and chance fraction.
 - 2026-12-16 — V1-8 (representational probing) pre-registered under V1-8 (no code, no runs): b/y-only ground truth (20 ppm, losses off, max_ion_charge min(2, max(1, z−1)), mass-step ladder from InstaNovo's residue table), pyteomics cross-check, decoy chance rates, 10 ppm sensitivity; SAE-1 / SAE-16 / raw dense / raw-1 / raw-16 / input-only probes, spectrum- and peptide-grouped folds, bootstrap over spectra, within-spectrum shuffle null; "legible" = decodable and the SAE-vs-raw gap's CI upper ≤ δ (0.02 AUROC, 0.04 ρ); sample 200 spectra × 12 chunks. Code goes in a new `src/probe.py` (approved). The open list now leads with V1-8 and marks V1-5 done.
 - 2026-12-16 — V1-8 code (`d32e906`, `8a498f6`); 286 tests pass. Deps: scikit-learn and pyteomics declared; the `uv.lock` diff only adds entries. `--probe-labels` (6.2 min): the first run stopped in the cross-check because local chunks 520/572 store `peptides` with inline modifications (138 and 247 of 1,024, e.g. `N(+.98)`); fixed for V1-8 by `probe.bare_sequence` (all 12,288 peptides consistent). Candidate finding, not yet assessed: `annotate.annotate_spectrum` / `compute_spectrum_concepts` take `len(peptide)` and index `peptide[site]` on that field, so such spectra get the wrong length, cleavage and composition-determined labels in the stored annotation. Cross-check exact (4,216/4,216 at 20 ppm, 3,885/3,885 at 10 ppm, no boundary cases); stored no-loss b/y labels within the cap all reproduced (33,608); InstaNovo's phospho STY masses are 3.3e-4 Da below pyteomics (expected ≤ 1e-5; every other residue agrees), negligible against the ladder window. `--pilot` (layer 2, is_by, fold 0): extrapolated full run 5.5 h; RSS peak 3.68 GB (above the planned 2.5 GB; the guard only samples at chunk and step boundaries). Stopped for review before the full run.
 - 2026-12-17 — V1-8 probe stage made resumable before the full run (implementation change, not a deviation; see V1-8, "Implementation changes"): per-unit atomic saves with input fingerprints under `analysis/v1_8/units/`, skip-on-restart, refusal of units from other inputs or settings. 289 tests pass (3 new: kill-and-resume equals uninterrupted, fingerprint refusal, unit round trip). Full run not started; awaiting approval.
+- 2026-12-17 — V1-8 cross-process check before the full run: the pilot rerun in a new process (`7ab426b`, `--pilot-out analysis/v1_8/pilot_rerun/pilot.json`) reproduced the first pilot's six fold-0 metrics bit for bit (max |Δ| = 0.0; raw dense 299 iterations both times; SAE nnz 8,551,478 both times), so units computed in different processes are expected to be identical on this machine. Peak RSS 3.69 GB. Full `--probe` run started 09:19, detached, `--max-rss-gb 4.5`, log `logs/v1_8_probe.log`; `src/probe.py` frozen until it finishes.
+- 2026-12-17 — Candidate Finding 11 counted (read-only, from the cached benchmark parquet and the local chunks, during the V1-8 run): the test split's `sequence` column carries inline modifications in 24,849 of 111,312 rows; 3.9% of the corpus, chunks 515–624. Impact on stored labels not measured (backlog, Data).
+- 2026-12-17 — V1-8 full run, memory. The guard (`--max-rss-gb 4.5`) stopped the run at 10:09, after 0.82 h. The check followed L2 is_by spectrum 10 ppm, which was already saved. RSS was 6.76 GB at the check; the peak was 8.10 GB, reached during L2 is_by spectrum 20 ppm (pilot: 3.69 GB). Right after that peak the guard read 0.51 GB: it samples the working set at step boundaries, and Windows trims the working set under pressure. Resumed once with the same command at 10:41; the finished units loaded (0 s each). Policy from here: one resume; a second stop at the same step is reported, not resumed; the limit is not raised.
+- 2026-12-17 — V1-8 Amendment 1, decision rules, committed during the run before any full-run result was read: the outcome ladder (a)/(b)/(c), f_I, fault checks after a null, limitations. The categories are unchanged.

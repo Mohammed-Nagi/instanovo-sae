@@ -1266,9 +1266,138 @@ def _dictionary_context(root: Path, layer: int) -> dict[int, dict]:
     return {int(r.feature_idx): r._asdict() for r in df.itertuples(index=False)}
 
 
+# --- Resumable units -------------------------------------------------------------------------------
+# The probe stage saves every unit of work as it finishes, under analysis/v1_8/units/:
+#   fold units  - one fold of one fit run: (input-only | layer, attribute, config, real | shuffle i, fold);
+#                 real runs keep the test scores and selections, shuffles the fold metric per probe;
+#   agg units   - one (layer, attribute, config): results rows, bootstrap vectors, selections, fit info.
+# Each unit is written to a temp file, fsynced and renamed (os.replace), and carries the
+# fingerprint of its inputs (labels, sample, registered settings; the layer's SAE checkpoint for
+# layer units). A restart loads every unit whose fingerprint matches, computes only the missing
+# ones, and raises on a unit with a different fingerprint. Results are always taken from the saved
+# unit, also right after computing it, so an interrupted-and-resumed run follows the same path as
+# an uninterrupted one. Every random draw is seeded per unit (folds, shuffles, bootstrap
+# multiplicities per (attribute, config), HistGradientBoosting random_state), so no unit depends
+# on what ran before it.
+
+UNITS_SUBDIR = "units"
+
+
+def registered_settings() -> dict:
+    """Every setting a probe number depends on (read at call time)."""
+    return {"attributes": list(ATTRIBUTES), "task": TASK, "configs": [list(c) for c in CONFIGS],
+            "probes": list(PROBES), "k": K_SPARSE, "n_folds": N_FOLDS, "fold_seed": FOLD_SEED,
+            "n_shuffles": N_SHUFFLES, "shuffle_seed": SHUFFLE_SEED, "n_boot": N_BOOT, "boot_seed": BOOT_SEED,
+            "strat_index_edges": list(STRAT_INDEX_EDGES), "logreg_c": LOGREG_C,
+            "logreg_max_iter": LOGREG_MAX_ITER, "ridge_alpha": RIDGE_ALPHA,
+            "input_features": list(INPUT_FEATURES), "encode_batch": ENCODE_BATCH}
+
+
+def _fingerprint(parts: dict) -> str:
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def run_fingerprint_parts(root: Path) -> dict:
+    od = out_dir(root)
+    parts = {f"labels_{int(t)}ppm": sha256_16(od / f"labels_{int(t)}ppm.parquet") for t in TOLERANCES_PPM}
+    parts["sample"] = sha256_16(od / "sample.json")
+    parts["settings"] = _fingerprint(registered_settings())
+    return parts
+
+
+def _json_default(o):
+    if isinstance(o, np.bool_):
+        return bool(o)
+    if isinstance(o, np.integer):
+        return int(o)
+    if isinstance(o, np.floating):
+        return float(o)
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    raise TypeError(f"not JSON serialisable: {type(o)}")
+
+
+def save_unit(path: Path, fingerprint: str, arrays: dict[str, np.ndarray], meta: dict) -> None:
+    """Write a unit atomically: temp file, flush + fsync, os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    header = json.dumps({"fingerprint": fingerprint, "meta": meta}, default=_json_default)
+    with open(tmp, "wb") as fh:
+        np.savez(fh, __header__=np.array(header), **{f"a_{k}": v for k, v in arrays.items()})
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def load_unit(path: Path, fingerprint: str) -> tuple[dict, dict] | None:
+    """(arrays, meta) of a saved unit, None if absent; raises if it is unreadable or
+    was made from different inputs or settings."""
+    if not path.exists():
+        return None
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            header = json.loads(str(z["__header__"]))
+            arrays = {k[2:]: z[k] for k in z.files if k.startswith("a_")}
+    except Exception as exc:
+        raise RuntimeError(f"unit {path} is unreadable ({exc}); move the units directory away to recompute") from exc
+    if header["fingerprint"] != fingerprint:
+        raise RuntimeError(f"unit {path} was made from other inputs or settings (fingerprint "
+                           f"{header['fingerprint']}, now {fingerprint}); move the units directory away "
+                           "to recompute")
+    return arrays, header["meta"]
+
+
+def unit(path: Path, fingerprint: str, compute, counter: dict | None = None) -> tuple[dict, dict]:
+    """The saved unit at `path`, computing and saving it first if absent."""
+    got = load_unit(path, fingerprint)
+    if got is None:
+        arrays, meta = compute()
+        save_unit(path, fingerprint, arrays, meta)
+        got = load_unit(path, fingerprint)
+        if counter is not None:
+            counter["computed"] += 1
+    elif counter is not None:
+        counter["loaded"] += 1
+    return got
+
+
+def _unit_name(scope: str, a: str, grouping: str, tol: float, run: str, fold: int | None = None) -> str:
+    return f"{scope}_{a}_{grouping}_{tol:g}ppm_{run}" + ("" if fold is None else f"_f{fold}") + ".npz"
+
+
+def _fold_units(udir, fp, scope, task, mats, F_in, cfg, probes, a, grouping, tol, shuffle, counter,
+                timings) -> tuple[dict, list]:
+    """All folds of one fit run, unit by unit. Real run (shuffle None): test scores
+    per probe and fold, and the selections. Shuffle i: the run's null value per
+    probe (mean of fold metrics)."""
+    run = "real" if shuffle is None else f"s{shuffle}"
+    y = cfg["y"] if shuffle is None else shuffle_within_groups(
+        cfg["y"], cfg["spec"], np.random.default_rng([SHUFFLE_SEED, shuffle]))
+    fold_scores = {p: [] for p in probes}
+    fold_metrics = {p: [] for p in probes}
+    sels = []
+    for i, (tr, te) in enumerate(cfg["folds"]):
+        def compute(tr=tr, te=te):
+            sc, sel = run_fold(task, mats, F_in, cfg["tok"], y, tr, te, probes=probes, timings=timings)
+            if shuffle is None:
+                return {p: sc[p] for p in probes}, {"sel": sel}
+            return {}, {"metric": {p: float(fold_metric(task, y[te], sc[p])) for p in probes}}
+        arrays, meta = unit(udir / _unit_name(scope, a, grouping, tol, run, i), fp, compute, counter)
+        for p in probes:
+            if shuffle is None:
+                fold_scores[p].append(arrays[p])
+            else:
+                fold_metrics[p].append(meta["metric"][p])
+        sels.append(meta.get("sel"))
+    if shuffle is None:
+        return fold_scores, sels
+    return {p: float(np.mean(v)) for p, v in fold_metrics.items()}, sels
+
+
 def run_probes(root: Path, layers=None, log=print, max_rss_gb: float | None = None, pilot: bool = False
                ) -> dict:
-    """The probe stage (or, with pilot=True, the timed pilot). See the module docstring."""
+    """The probe stage (or, with pilot=True, the timed pilot). See the module docstring.
+    Resumable: see "Resumable units" above."""
     import schema
     import train
     t_start = time.perf_counter()
@@ -1291,75 +1420,103 @@ def run_probes(root: Path, layers=None, log=print, max_rss_gb: float | None = No
     cfgs = prepare_configs(labels_by_tol)
     mults = {key: fold_multiplicities(c["spectra_per_fold"]) for key, c in cfgs.items()}
     timings["prepare"] = time.perf_counter() - t0
+    udir = od / UNITS_SUBDIR
+    fp_parts = run_fingerprint_parts(root)
+    fp_input = _fingerprint(fp_parts)
+    counter = {"computed": 0, "loaded": 0}
     results_rows: list[dict] = []
     boot_store: dict = {}
     selected_rows: list[dict] = []
     fit_info: list[dict] = []
 
-    # input-only: once per (attribute, config); its resample vector is reused for every layer
+    # input-only: once per (attribute, config); its scores and nulls are reused for every layer
     input_scores, input_null = {}, {}
     for (a, grouping, tol), cfg in cfgs.items():
         task = TASK[a]
-        fs, _ = _run_config(task, None, F_in, cfg, ("input_only",), timings=timings)
+        fs, _ = _fold_units(udir, fp_input, "input", task, None, F_in, cfg, ("input_only",), a, grouping, tol,
+                            None, counter, timings)
         input_scores[(a, grouping, tol)] = fs["input_only"]
         if (grouping, tol) == PRIMARY_CONFIG:
-            nv = []
-            for i in range(N_SHUFFLES):
-                ys = shuffle_within_groups(cfg["y"], cfg["spec"], np.random.default_rng([SHUFFLE_SEED, i]))
-                fsn, _ = _run_config(task, None, F_in, cfg, ("input_only",), y=ys, timings=timings)
-                nv.append(np.mean([fold_metric(task, ys[te], s)
-                                   for (_tr, te), s in zip(cfg["folds"], fsn["input_only"], strict=True)]))
-            input_null[a] = nv
-    log(f"input-only done ({time.perf_counter() - t_start:.0f} s)")
+            input_null[a] = [_fold_units(udir, fp_input, "input", task, None, F_in, cfg, ("input_only",), a,
+                                         grouping, tol, i, counter, timings)[0]["input_only"]
+                             for i in range(N_SHUFFLES)]
+    log(f"input-only done ({time.perf_counter() - t_start:.0f} s; units computed {counter['computed']}, "
+        f"loaded {counter['loaded']})")
 
+    layer_probes = tuple(p for p in PROBES if p != "input_only")
     for L in layers:
-        t0 = time.perf_counter()
-        sae = train.load_sae_from_checkpoint(root / "sae" / f"layer_{L}" / "seed_0" / "checkpoint.pt", device="cpu")
-        bits, feats = stream_layer(root, L, sae, base, log=log, max_rss_gb=max_rss_gb)
-        mats = LayerMatrices(bits, feats)
-        timings[f"encode_L{L}"] = time.perf_counter() - t0
-        log(f"L{L}: encoded {bits.shape[0]} tokens, SAE nnz {feats.nnz} ({timings[f'encode_L{L}']:.0f} s)")
+        ckpt = root / "sae" / f"layer_{L}" / "seed_0" / "checkpoint.pt"
+        fp_parts[f"sae_L{L}"] = sha256_16(ckpt)
+        fp_layer = _fingerprint(fp_parts | {"layer": L})
+        agg_paths = {key: udir / _unit_name(f"L{L}", key[0], key[1], key[2], "agg") for key in cfgs}
+        done = {key: load_unit(path, fp_layer) for key, path in agg_paths.items()}
+        mats = None
+        if any(v is None for v in done.values()):
+            t0 = time.perf_counter()
+            sae = train.load_sae_from_checkpoint(ckpt, device="cpu")
+            bits, feats = stream_layer(root, L, sae, base, log=log, max_rss_gb=max_rss_gb)
+            mats = LayerMatrices(bits, feats)
+            del sae, bits, feats
+            timings[f"encode_L{L}"] = time.perf_counter() - t0
+            log(f"L{L}: encoded {mats.bits.shape[0]} tokens, SAE nnz {mats.feats.nnz} "
+                f"({timings[f'encode_L{L}']:.0f} s)")
         dctx = _dictionary_context(root, L)
         for (a, grouping, tol), cfg in cfgs.items():
+            key = (a, grouping, tol)
             t1 = time.perf_counter()
             task = TASK[a]
-            layer_probes = tuple(p for p in PROBES if p != "input_only")
-            fs, sels = _run_config(task, mats, None, cfg, layer_probes, timings=timings)
-            fs["input_only"] = input_scores[(a, grouping, tol)]
-            null_vals: dict[str, list] = {}
-            if (grouping, tol) == PRIMARY_CONFIG:
-                null_vals = {p: [] for p in layer_probes}
-                for i in range(N_SHUFFLES):
-                    ys = shuffle_within_groups(cfg["y"], cfg["spec"], np.random.default_rng([SHUFFLE_SEED, i]))
-                    fsn, _ = _run_config(task, mats, None, cfg, layer_probes, y=ys, timings=timings)
-                    for p in layer_probes:
-                        null_vals[p].append(np.mean([fold_metric(task, ys[te], s) for (_tr, te), s in
-                                                     zip(cfg["folds"], fsn[p], strict=True)]))
-                null_vals["input_only"] = input_null[a]
-            tb = time.perf_counter()
-            probe_layer_rows(L, a, (grouping, tol), task, cfg, fs, mults[(a, grouping, tol)], null_vals,
-                             results_rows, boot_store)
-            timings["bootstrap"] += time.perf_counter() - tb
-            for fi, sel in enumerate(sels):
-                for basis in ("sae", "raw"):
-                    for rank, (f, sc, d) in enumerate(sel.get(basis, []), start=1):
-                        ctx = dctx.get(f, {}) if basis == "sae" else {}
-                        selected_rows.append({
-                            "attribute": a, "layer": L, "grouping": grouping, "tol_ppm": tol, "fold": fi,
-                            "basis": basis, "rank": rank, "feature": f, "train_score": sc, "direction": d,
-                            "concept_1": ctx.get("concept_1"), "f1_dom_1": ctx.get("f1_dom_1"),
-                            "reliable_concept_1": ctx.get("reliable_concept_1"),
-                            "reliable_f1_dom_1": ctx.get("reliable_f1_dom_1"),
-                            "description": ctx.get("description")})
-                if "raw_dense_fit" in sel:
-                    fit_info.append({"attribute": a, "layer": L, "grouping": grouping, "tol_ppm": tol,
+
+            def compute_agg(a=a, grouping=grouping, tol=tol, cfg=cfg, key=key, task=task):
+                fs, sels = _fold_units(udir, fp_layer, f"L{L}", task, mats, None, cfg, layer_probes, a, grouping,
+                                       tol, None, counter, timings)
+                fs["input_only"] = input_scores[key]
+                null_vals: dict[str, list] = {}
+                if (grouping, tol) == PRIMARY_CONFIG:
+                    null_vals = {p: [] for p in layer_probes}
+                    for i in range(N_SHUFFLES):
+                        nv, _ = _fold_units(udir, fp_layer, f"L{L}", task, mats, None, cfg, layer_probes, a,
+                                            grouping, tol, i, counter, timings)
+                        for p in layer_probes:
+                            null_vals[p].append(nv[p])
+                    null_vals["input_only"] = input_null[a]
+                tb = time.perf_counter()
+                rows, boots = [], {}
+                probe_layer_rows(L, a, (grouping, tol), task, cfg, fs, mults[key], null_vals, rows, boots)
+                timings["bootstrap"] += time.perf_counter() - tb
+                sel_rows, fits = [], []
+                for fi, sel in enumerate(sels):
+                    for basis in ("sae", "raw"):
+                        for rank, (f, sc, d) in enumerate(sel.get(basis, []), start=1):
+                            ctx = dctx.get(f, {}) if basis == "sae" else {}
+                            sel_rows.append({
+                                "attribute": a, "layer": L, "grouping": grouping, "tol_ppm": tol, "fold": fi,
+                                "basis": basis, "rank": rank, "feature": f, "train_score": sc, "direction": d,
+                                "concept_1": ctx.get("concept_1"), "f1_dom_1": ctx.get("f1_dom_1"),
+                                "reliable_concept_1": ctx.get("reliable_concept_1"),
+                                "reliable_f1_dom_1": ctx.get("reliable_f1_dom_1"),
+                                "description": ctx.get("description")})
+                    if "raw_dense_fit" in sel:
+                        fits.append({"attribute": a, "layer": L, "grouping": grouping, "tol_ppm": tol,
                                      "fold": fi, **sel["raw_dense_fit"]})
+                return ({k[-1]: v for k, v in boots.items()},
+                        {"results": rows, "selected": sel_rows, "fits": fits})
+
+            if done[key] is None:
+                arrays, meta = unit(agg_paths[key], fp_layer, compute_agg, counter)
+            else:
+                arrays, meta = done[key]
+                counter["loaded"] += 1
+            results_rows.extend(meta["results"])
+            selected_rows.extend(meta["selected"])
+            fit_info.extend(meta["fits"])
+            for p, v in arrays.items():
+                boot_store[(a, L, grouping, tol, p)] = v
             mem = ""
             if max_rss_gb is not None:
                 import build_dictionary
                 mem = "; " + build_dictionary.memory_check(max_rss_gb)
             log(f"L{L} {a} {grouping} {tol:g} ppm: {time.perf_counter() - t1:.0f} s{mem}")
-        del mats, bits, feats, sae
+        mats = None                                  # free the layer before encoding the next
 
     leg = legibility_rows(results_rows, boot_store, tuple(layers))
     _write_csv_atomic(od / "probe_results.csv", results_rows)
@@ -1373,8 +1530,8 @@ def run_probes(root: Path, layers=None, log=print, max_rss_gb: float | None = No
                      "shuffle": f"within spectrum, default_rng([{SHUFFLE_SEED}, i])", "delta": DELTA,
                      "logreg": f"L2, C={LOGREG_C}, lbfgs, max_iter={LOGREG_MAX_ITER}", "ridge_alpha": RIDGE_ALPHA,
                      "input_features": list(INPUT_FEATURES), "layers": list(layers)},
-        "inputs_sha256_16": {f"labels_{int(t)}ppm": sha256_16(od / f"labels_{int(t)}ppm.parquet")
-                             for t in TOLERANCES_PPM},
+        "inputs_sha256_16": fp_parts,
+        "units": dict(counter) | {"dir": f"{'/'.join(OUT_SUBDIR)}/{UNITS_SUBDIR}"},
         "raw_dense_fits": fit_info,
         "n_raw_dense_not_converged": sum(1 for f in fit_info if f.get("converged") is False),
         "timings_s": dict(timings) | {"total": time.perf_counter() - t_start},

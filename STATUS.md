@@ -1663,6 +1663,28 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
       → code → `--probe-labels` (stop if the cross-check disagrees) →
       `--pilot` (stop, show the estimate) → full run → commit 4.
 
+      Implementation changes (after commit 1; none changes the analysis):
+      - Commits 2 and 3 became one (`d32e906`), since `probe.py` holds both
+        stages; `8a498f6` takes the bare peptide from the ProForma (chunks
+        520/572 store inline modifications in `peptides`).
+      - 2026-12-17, resumable probe stage. Every unit of work is saved as it
+        finishes, under `analysis/v1_8/units/` (~190 MB): one file per fold
+        of each fit run (input-only or layer; attribute; config; real or
+        shuffle i; fold) and one per (layer, attribute, config) aggregate
+        (results rows, bootstrap vectors, selections, fit info). Writes are
+        atomic (temp file, fsync, `os.replace`). Each unit carries a
+        fingerprint of its inputs: labels at 20 and 10 ppm, `sample.json`,
+        the registered settings, and the layer's SAE checkpoint. A restart
+        loads matching units, computes only the missing ones, and raises on
+        a unit with another fingerprint. Results are always read back from
+        the saved unit, so a resumed run takes the same path as an
+        uninterrupted one. The random draws were already seeded per unit:
+        folds, shuffles `default_rng([1, i])`, bootstrap multiplicities per
+        (attribute, config), and HistGradientBoosting `random_state=0`.
+        Test: a toy run hard-killed mid-write in a subprocess and resumed in
+        another gives byte-identical CSVs, summary (timings aside) and unit
+        files.
+
 ## v1.1
 
 - [ ] **V1.1-1 Global importance** — AtP over ~500 local spectra for all
@@ -2368,3 +2390,5 @@ secondary evidence, shown with their F1dom and chance fraction.
 - 2026-11-26 — V1-5 pre-registration and spec committed under V1-5 (no code, no runs): decisions D1–D4 (10-row demo set incl. H5 labelled a notation choice; K = 20 examples, one per spectrum; label-peptide context; outputs in `analysis/v1_5/` and `dictionary/`), the seeded random-sample rule for the screen (chunks 520/572, `default_rng(0)`, longest prefix ≤ 9 h under a frozen cost model), screen definitions (a)–(c) with bootstrap over spectra, steps 1–5, files, tests, commits. Demo ablations are live in the dashboard; no global exhaustive scope. Four backlog items added.
 - 2026-11-27 — V1-5 done. Code in `c3ab241`, `7a0af40`, `b101794` (Dev 1: float32 tolerance for intensities in the peak check) and `37c1c9f` (memory guard, `screen-verify`, `detached` launcher with exit-code logging). Steps 1–5 run as pre-registered: demo set reproduced; screen sample 16 rows (7.95 h predicted, 8.02 h measured); 64 exhaustive local-ablation files; feature examples and fit reference; screen statistics with bootstrap CIs (results under V1-5). Step 4 was interrupted once by a window-CLOSE event (one partial file lost) and resumed, recomputing only the 7 missing files. Step 3 was stopped once for low system memory, then rerun detached with the new `--max-rss-gb` guard (peak RSS 3.90 GB vs the plan's < 2 GB). Step 3's exit code was not captured (completion shown by its final log line and output checks). Verifications 1–6 pass; 2 and 3 by `screen-verify`. 262 tests pass.
 - 2026-12-16 — V1-8 (representational probing) pre-registered under V1-8 (no code, no runs): b/y-only ground truth (20 ppm, losses off, max_ion_charge min(2, max(1, z−1)), mass-step ladder from InstaNovo's residue table), pyteomics cross-check, decoy chance rates, 10 ppm sensitivity; SAE-1 / SAE-16 / raw dense / raw-1 / raw-16 / input-only probes, spectrum- and peptide-grouped folds, bootstrap over spectra, within-spectrum shuffle null; "legible" = decodable and the SAE-vs-raw gap's CI upper ≤ δ (0.02 AUROC, 0.04 ρ); sample 200 spectra × 12 chunks. Code goes in a new `src/probe.py` (approved). The open list now leads with V1-8 and marks V1-5 done.
+- 2026-12-16 — V1-8 code (`d32e906`, `8a498f6`); 286 tests pass. Deps: scikit-learn and pyteomics declared; the `uv.lock` diff only adds entries. `--probe-labels` (6.2 min): the first run stopped in the cross-check because local chunks 520/572 store `peptides` with inline modifications (138 and 247 of 1,024, e.g. `N(+.98)`); fixed for V1-8 by `probe.bare_sequence` (all 12,288 peptides consistent). Candidate finding, not yet assessed: `annotate.annotate_spectrum` / `compute_spectrum_concepts` take `len(peptide)` and index `peptide[site]` on that field, so such spectra get the wrong length, cleavage and composition-determined labels in the stored annotation. Cross-check exact (4,216/4,216 at 20 ppm, 3,885/3,885 at 10 ppm, no boundary cases); stored no-loss b/y labels within the cap all reproduced (33,608); InstaNovo's phospho STY masses are 3.3e-4 Da below pyteomics (expected ≤ 1e-5; every other residue agrees), negligible against the ladder window. `--pilot` (layer 2, is_by, fold 0): extrapolated full run 5.5 h; RSS peak 3.68 GB (above the planned 2.5 GB; the guard only samples at chunk and step boundaries). Stopped for review before the full run.
+- 2026-12-17 — V1-8 probe stage made resumable before the full run (implementation change, not a deviation; see V1-8, "Implementation changes"): per-unit atomic saves with input fingerprints under `analysis/v1_8/units/`, skip-on-restart, refusal of units from other inputs or settings. 289 tests pass (3 new: kill-and-resume equals uninterrupted, fingerprint refusal, unit round trip). Full run not started; awaiting approval.

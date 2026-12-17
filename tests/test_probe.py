@@ -432,3 +432,115 @@ def test_end_to_end_toy_tree(tmp_path, monkeypatch):
                                             "undetermined", "not decodable"}
     prim = [r for r in res if r["grouping"] == "spectrum" and r["tol_ppm"] == "20.0"]
     assert all(int(r["n_null"]) == 2 for r in prim)
+
+
+# --- resumability (implementation change, 2026-12-17) ----------------------------------------------
+
+RUN_SCRIPT = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[3])
+import probe
+probe.N_BOOT, probe.N_SHUFFLES = 40, 2
+root, kill_after = sys.argv[1], int(sys.argv[2])
+if kill_after >= 0:
+    save, n = probe.save_unit, [0]
+    def killing(path, fp, arrays, meta):
+        if n[0] == kill_after:          # die mid-write: a partial temp file, no rename, no cleanup
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.with_name(path.name + ".tmp").write_bytes(b"PK\x03\x04partial")
+            os._exit(9)
+        n[0] += 1
+        save(path, fp, arrays, meta)
+    probe.save_unit = killing
+out = probe.run_probes(root, layers=(2,), log=lambda *a: None)
+print(json.dumps(out["units"]))
+"""
+
+
+def _labelled_toy(root: Path, monkeypatch) -> None:
+    ckpt = _toy_tree(root)
+    probe.build_labels(root, ckpt, log=lambda *_: None, crosscheck_n=4, n_decoys=3, per_chunk=6, chunks=(0, 52))
+
+
+def _run(script: Path, root: Path, kill_after: int):
+    import subprocess
+    import sys
+    return subprocess.run([sys.executable, str(script), str(root), str(kill_after), str(REPO / "src")],
+                          capture_output=True, text=True, timeout=600)
+
+
+def test_killed_and_resumed_run_equals_uninterrupted(tmp_path, monkeypatch):
+    import shutil
+    a, b = tmp_path / "a", tmp_path / "b"
+    _labelled_toy(a, monkeypatch)
+    shutil.copytree(a, b)
+    script = tmp_path / "run.py"
+    script.write_text(RUN_SCRIPT)
+
+    full = _run(script, a, -1)
+    assert full.returncode == 0, full.stderr
+    assert json.loads(full.stdout.strip().splitlines()[-1])["loaded"] == 0
+
+    killed = _run(script, b, 150)                 # inside the layer-2 units
+    assert killed.returncode == 9, killed.stderr
+    ud = probe.out_dir(b) / probe.UNITS_SUBDIR
+    assert len(list(ud.glob("*.npz"))) == 150 and len(list(ud.glob("*.tmp"))) == 1
+    assert not (probe.out_dir(b) / "probe_results.csv").exists()
+
+    resumed = _run(script, b, -1)
+    assert resumed.returncode == 0, resumed.stderr
+    units = json.loads(resumed.stdout.strip().splitlines()[-1])
+    # finished units are reused (fold units under a finished aggregate are not even read)
+    assert units["loaded"] > 0 and units["computed"] > 0
+    names = lambda o: sorted(f.name for f in (o / probe.UNITS_SUBDIR).iterdir())   # noqa: E731
+    assert names(probe.out_dir(a)) == names(probe.out_dir(b))          # no stray temp file left
+
+    oa, ob = probe.out_dir(a), probe.out_dir(b)
+    for name in ("probe_results.csv", "legibility.csv", "selected_features.csv"):
+        assert (oa / name).read_bytes() == (ob / name).read_bytes(), name
+    sa, sb = (json.loads((o / "summary.json").read_text()) for o in (oa, ob))
+    for s_ in (sa, sb):
+        for k in ("timings_s", "units", "memory"):
+            s_.pop(k, None)
+    assert sa == sb
+    # every unit file is identical too (same inputs, same seeds, same order of operations)
+    for f in sorted((oa / probe.UNITS_SUBDIR).glob("*.npz")):
+        with np.load(f) as za, np.load(ob / probe.UNITS_SUBDIR / f.name) as zb:
+            assert za.files == zb.files
+            for k in za.files:
+                assert np.array_equal(za[k], zb[k]), (f.name, k)
+
+    again = _run(script, b, -1)                   # a finished run recomputes nothing
+    assert json.loads(again.stdout.strip().splitlines()[-1])["computed"] == 0
+
+
+def test_units_from_other_inputs_or_settings_are_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(probe, "N_BOOT", 40)
+    monkeypatch.setattr(probe, "N_SHUFFLES", 2)
+    _labelled_toy(tmp_path, monkeypatch)
+    probe.run_probes(tmp_path, layers=(2,), log=lambda *_: None)
+    with monkeypatch.context() as m:
+        m.setattr(probe, "LOGREG_C", 0.5)
+        with pytest.raises(RuntimeError, match="other inputs or settings"):
+            probe.run_probes(tmp_path, layers=(2,), log=lambda *_: None)
+    sample = probe.out_dir(tmp_path) / "sample.json"
+    sample.write_text(sample.read_text() + " ")
+    with pytest.raises(RuntimeError, match="other inputs or settings"):
+        probe.run_probes(tmp_path, layers=(2,), log=lambda *_: None)
+
+
+def test_unit_round_trip_and_unreadable_unit(tmp_path):
+    p = tmp_path / "u" / "x.npz"
+    arrays = {"s": np.array([0.1, np.nan, 3.0]), "i": np.arange(4)}
+    meta = {"rows": [{"v": np.float64(0.30000000000000004), "ok": np.bool_(True), "n": np.int32(7)}],
+            "nan": float("nan")}
+    probe.save_unit(p, "fp1", arrays, meta)
+    got, gm = probe.load_unit(p, "fp1")
+    assert np.array_equal(got["s"], arrays["s"], equal_nan=True) and np.array_equal(got["i"], arrays["i"])
+    assert gm["rows"] == [{"v": 0.30000000000000004, "ok": True, "n": 7}] and np.isnan(gm["nan"])
+    assert probe.load_unit(tmp_path / "u" / "missing.npz", "fp1") is None
+    with pytest.raises(RuntimeError, match="other inputs"):
+        probe.load_unit(p, "fp2")
+    p.write_bytes(b"PK\x03\x04partial")
+    with pytest.raises(RuntimeError, match="unreadable"):
+        probe.load_unit(p, "fp1")

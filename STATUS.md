@@ -1730,6 +1730,10 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
           Computed after the run, since `probe.py` is frozen during it.
         - It is only read when R > I, i.e. M(R) − M(I) > δ, so the
           denominator stays away from 0.
+        - Addition, approved 2026-12-17 before the run finished and written
+          here with the results: f_I is computed and interpreted only when
+          R > I holds (CI lower bound of R − I above δ). Otherwise it is
+          reported as "not defined", because the denominator is near zero.
         - (a): CI lower bound of f_I > 0.5. (b): CI upper bound < 0.5.
           Between: "(a) or (b), undetermined".
         - f_I is a reported quantity, like the C.5 fraction. It does not
@@ -1765,6 +1769,177 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
         expected. The results will give the start and end sha256 of
         `src/probe.py` and confirm that the commits between the two HEADs
         touch `STATUS.md` only.
+
+      Full run, stops (memory guard or crash).
+      - Policy (2026-12-17): resume after a stop if it is at a new step; if
+        two stops in a row are at the same step, stop and report. A crash
+        is treated the same way. The limit stays at 4.5 GB. More than 8
+        stops in total: report before resuming again.
+      - Each stop is logged with the step whose check stopped the run (that
+        step is saved before the check), the reading at the check, and the
+        highest reading inside the step. For stops 1–2 only the process's
+        peak working set was recorded, so the in-step value is an upper
+        bound. From stop 3 on, an external read-only sampler records the
+        highest working set inside each step every 2 s.
+      - Stops:
+        1. 10:09, after L2 is_by spectrum 10 ppm. 6.76 GB at the check; in
+           the step ≤ 8.10 GB (process peak, reached in L2 is_by spectrum
+           20 ppm). Resumed 10:41.
+        2. 11:07, after L2 ladder spectrum 10 ppm (the last L2 step; L2
+           complete). 4.72 GB at the check; in the step ≤ 5.26 GB (process
+           peak, not raised in this step). Resumed 11:34.
+        3. 12:15, after L4 is_by spectrum 10 ppm. 5.91 GB at the check; highest
+           sampled in the step 6.50 GB (process peak 8.99 GB, reached in L4
+           is_by spectrum 20 ppm, sampled 8.82 GB there). Resumed 12:15.
+        4. 12:38, after L4 ladder spectrum 20 ppm. 5.64 GB at the check; highest
+           sampled in the step 5.67 GB (process peak 5.83 GB). Resumed 12:38.
+        5. 13:05, after L6 is_by spectrum 20 ppm. 7.53 GB at the check; highest
+           sampled in the step 8.82 GB (process peak 9.23 GB). Resumed 13:05.
+        6. 13:13, after L6 is_by spectrum 10 ppm. 5.71 GB at the check; highest
+           sampled in the step 5.98 GB (process peak 6.17 GB). Resumed 13:14.
+        7. 13:31, after L6 ladder spectrum 20 ppm. 5.81 GB at the check; highest
+           sampled in the step 5.84 GB (process peak 6.02 GB). Resumed 13:31.
+        8. 14:08, after L8 is_by spectrum 20 ppm. 7.27 GB at the check; highest
+           sampled in the step 8.82 GB (process peak 9.24 GB). Resumed 14:08.
+        9. 14:18, after L8 is_by spectrum 10 ppm. 5.71 GB at the check; highest
+           sampled in the step 5.95 GB (process peak 6.17 GB). Total stops > 8:
+           reported; approved to resume with up to 3 more stops (other rules
+           unchanged). Resumed 18:45; finished 19:08, exit code 0, no further
+           stop.
+
+      Results (2026-12-17, full run finished 19:08). Spectrum grouping,
+      20 ppm, unless stated. R = raw dense, I = input-only, S = SAE-k.
+      AUROC, except index (Spearman ρ, δ 0.04). 95% CIs from the paired
+      bootstrap over spectra. 2,400 spectra; populations as in the labels run
+      (2026-12-16 log).
+      - Headline: no cell is legible. At k = 16, 19 of 20 (attribute, layer)
+        cells are "not legible"; charge L6 is "undetermined" (gap 0.024
+        [0.018, 0.029]). At k = 1 all 20 are "not legible". Every cell is
+        decodable: R's CI lower bound is 0.20–0.58 above its null maximum.
+      - Amendment 1 outcomes, `ladder` first:
+        - ladder: L2 (b), L4 (a), L6 (b), L8 (b). R − I grows with depth
+          (0.039 → 0.158). SAE-16 recovers 0.74 [0.71, 0.78] of it at L4,
+          about 0.4 at L6 and L8, and is below I at L2.
+        - is_by: (b) at every layer. series: (b) at L2, (a) at L4–8.
+          charge: (b) at L2 and L4, (a) at L6 and L8.
+        - index: (c) at every layer. R ≈ I, because input-only already
+          reaches ρ 0.965. The fault checks (Amendment 1) have not been run.
+        - In every (a) cell the registered category is still "not legible"
+          (charge L6 "undetermined"). SAE-16 recovers most of R's gain over
+          the input but stays more than δ below R.
+        - SAE-1: f_I ≤ −0.22 in every cell where it is defined. A single
+          feature never beats input-only.
+      - f_I against the above-chance fraction (C.5): the above-chance
+        fraction of SAE-16 is 0.74–0.95 in every cell, while f_I ranges from
+        −0.85 to 0.86. Read alone, the above-chance fraction would have
+        called every cell "most recovered".
+      - Basis (SAE-16 − raw-16): the SAE is better in 5 cells and worse in
+        13, with 2 ties (CI includes 0). All differences are within ±0.09.
+      - Robustness: one category changes, charge L6 at 10 ppm (undetermined
+        → not legible); none changes under peptide grouping. One outcome
+        changes: charge L4 under peptide grouping (b → "a or b").
+      - Null alarm (Verification 4): the within-spectrum shuffle nulls are
+        far from chance. R's null maximum is 0.61–0.67 AUROC for is_by and
+        ladder, 0.54–0.60 for series and charge, and ρ 0.37 for index.
+        Input-only, which sees nothing but the input, has nulls as high
+        (mean: is_by 0.63, ladder 0.64, index ρ 0.40). So the cause is the
+        registered null's design, not leakage into the encoder probes. The
+        shuffle keeps each spectrum's label multiset, so the label rate (and
+        the index range) still differs between spectra within a test fold,
+        and spectrum-level inputs predict that. Folds are grouped by
+        spectrum. Decodability is unaffected (margins above).
+      - Chance fractions (20 ppm, decoys): is_by 0.103 [0.101, 0.106] (b
+        0.168, y 0.071); charge 2+ 0.209 [0.194, 0.224]; ladder 0.047
+        [0.045, 0.049]; index bins 2–4 / 5–8 / ≥ 9: 0.166 / 0.063 / 0.067.
+        Cross-check: exact at 20 and 10 ppm (2026-12-16 log).
+      - Fits: every raw dense fit converged.
+      - Caveats, as registered: every probed spectrum was SAE training data
+        (Finding 7); one dataset; bf16 activations. Limitations (Amendment
+        1): one SAE seed per layer; the SAE training corpus includes the
+        test split. Legible means decodable, not used: no causal claim.
+
+      Primary table (categories):
+
+      | attribute | L | R (raw dense) | I | SAE-16 | SAE-1 | R − SAE-16 | k=16 | R − SAE-1 | k=1 | headline |
+      |---|---|---|---|---|---|---|---|---|---|---|
+      | ladder | 2 | 0.839 [0.831, 0.847] | 0.800 | 0.782 | 0.729 | 0.057 [0.049, 0.065] | not legible | 0.111 [0.102, 0.120] | not legible | not legible |
+      | ladder | 4 | 0.921 [0.916, 0.926] | 0.800 | 0.890 | 0.774 | 0.031 [0.027, 0.035] | not legible | 0.147 [0.139, 0.155] | not legible | not legible |
+      | ladder | 6 | 0.947 [0.943, 0.951] | 0.800 | 0.865 | 0.676 | 0.082 [0.076, 0.088] | not legible | 0.271 [0.265, 0.277] | not legible | not legible |
+      | ladder | 8 | 0.958 [0.955, 0.962] | 0.800 | 0.863 | 0.672 | 0.096 [0.090, 0.101] | not legible | 0.287 [0.277, 0.296] | not legible | not legible |
+      | is_by | 2 | 0.887 [0.884, 0.890] | 0.859 | 0.836 | 0.773 | 0.051 [0.049, 0.053] | not legible | 0.114 [0.112, 0.117] | not legible | not legible |
+      | is_by | 4 | 0.927 [0.925, 0.930] | 0.859 | 0.872 | 0.794 | 0.055 [0.053, 0.057] | not legible | 0.133 [0.130, 0.135] | not legible | not legible |
+      | is_by | 6 | 0.948 [0.945, 0.950] | 0.859 | 0.864 | 0.671 | 0.083 [0.081, 0.085] | not legible | 0.276 [0.273, 0.280] | not legible | not legible |
+      | is_by | 8 | 0.954 [0.952, 0.956] | 0.859 | 0.837 | 0.653 | 0.117 [0.115, 0.120] | not legible | 0.301 [0.298, 0.303] | not legible | not legible |
+      | series | 2 | 0.928 [0.923, 0.933] | 0.818 | 0.856 | 0.735 | 0.071 [0.067, 0.076] | not legible | 0.193 [0.186, 0.200] | not legible | not legible |
+      | series | 4 | 0.972 [0.969, 0.975] | 0.818 | 0.922 | 0.759 | 0.050 [0.047, 0.053] | not legible | 0.213 [0.206, 0.219] | not legible | not legible |
+      | series | 6 | 0.989 [0.987, 0.990] | 0.818 | 0.965 | 0.720 | 0.023 [0.022, 0.025] | not legible | 0.268 [0.264, 0.273] | not legible | not legible |
+      | series | 8 | 0.993 [0.992, 0.994] | 0.818 | 0.961 | 0.734 | 0.032 [0.029, 0.035] | not legible | 0.259 [0.254, 0.264] | not legible | not legible |
+      | index | 2 | 0.962 [0.960, 0.964] | 0.965 | 0.821 | 0.563 | 0.141 [0.136, 0.146] | not legible | 0.399 [0.392, 0.405] | not legible | not legible |
+      | index | 4 | 0.963 [0.960, 0.964] | 0.965 | 0.817 | 0.441 | 0.145 [0.139, 0.151] | not legible | 0.521 [0.505, 0.537] | not legible | not legible |
+      | index | 6 | 0.965 [0.963, 0.967] | 0.965 | 0.802 | 0.485 | 0.163 [0.154, 0.172] | not legible | 0.480 [0.468, 0.492] | not legible | not legible |
+      | index | 8 | 0.958 [0.955, 0.960] | 0.965 | 0.866 | 0.614 | 0.092 [0.087, 0.098] | not legible | 0.344 [0.335, 0.353] | not legible | not legible |
+      | charge | 2 | 0.934 [0.926, 0.942] | 0.885 | 0.877 | 0.761 | 0.057 [0.049, 0.066] | not legible | 0.174 [0.162, 0.184] | not legible | not legible |
+      | charge | 4 | 0.966 [0.960, 0.970] | 0.885 | 0.918 | 0.828 | 0.048 [0.041, 0.055] | not legible | 0.138 [0.129, 0.146] | not legible | not legible |
+      | charge | 6 | 0.976 [0.972, 0.980] | 0.885 | 0.953 | 0.777 | 0.024 [0.018, 0.029] | undetermined | 0.199 [0.184, 0.213] | not legible | undetermined |
+      | charge | 8 | 0.975 [0.970, 0.979] | 0.885 | 0.940 | 0.776 | 0.034 [0.028, 0.042] | not legible | 0.199 [0.184, 0.213] | not legible | not legible |
+
+      Primary table (Amendment 1; f_I only where R > I):
+
+      | attribute | L | R − I | R vs I | f_I (SAE-16) | f_I (SAE-1) | above-chance fraction (SAE-16) | SAE-16 − raw-16 | outcome |
+      |---|---|---|---|---|---|---|---|---|
+      | ladder | 2 | 0.039 [0.031, 0.048] | greater | -0.458 [-0.795, -0.216] | -1.818 [-2.489, -1.369] | 0.831 [0.809, 0.855] | 0.002 [-0.004, 0.008] | b |
+      | ladder | 4 | 0.121 [0.112, 0.130] | greater | 0.742 [0.707, 0.775] | -0.217 [-0.294, -0.143] | 0.926 [0.916, 0.936] | 0.011 [0.006, 0.016] | a |
+      | ladder | 6 | 0.147 [0.138, 0.156] | greater | 0.440 [0.396, 0.481] | -0.849 [-0.972, -0.741] | 0.816 [0.804, 0.829] | -0.033 [-0.038, -0.027] | b |
+      | ladder | 8 | 0.158 [0.149, 0.167] | greater | 0.395 [0.356, 0.433] | -0.810 [-0.925, -0.709] | 0.791 [0.780, 0.803] | -0.038 [-0.044, -0.032] | b |
+      | is_by | 2 | 0.028 [0.026, 0.029] | greater | -0.846 [-0.944, -0.756] | -3.132 [-3.357, -2.924] | 0.868 [0.864, 0.873] | -0.006 [-0.008, -0.005] | b |
+      | is_by | 4 | 0.068 [0.066, 0.070] | greater | 0.190 [0.160, 0.219] | -0.962 [-1.012, -0.913] | 0.871 [0.867, 0.876] | 0.001 [-0.000, 0.003] | b |
+      | is_by | 6 | 0.088 [0.086, 0.090] | greater | 0.057 [0.026, 0.087] | -2.134 [-2.212, -2.060] | 0.814 [0.809, 0.819] | -0.018 [-0.020, -0.016] | b |
+      | is_by | 8 | 0.095 [0.092, 0.097] | greater | -0.241 [-0.281, -0.202] | -2.177 [-2.258, -2.098] | 0.741 [0.735, 0.748] | -0.025 [-0.028, -0.022] | b |
+      | series | 2 | 0.109 [0.103, 0.115] | greater | 0.347 [0.304, 0.392] | -0.769 [-0.840, -0.701] | 0.833 [0.823, 0.844] | 0.008 [0.002, 0.014] | b |
+      | series | 4 | 0.154 [0.148, 0.160] | greater | 0.675 [0.654, 0.695] | -0.384 [-0.441, -0.332] | 0.894 [0.887, 0.901] | 0.008 [0.004, 0.012] | a |
+      | series | 6 | 0.170 [0.163, 0.177] | greater | 0.862 [0.852, 0.872] | -0.578 [-0.643, -0.513] | 0.952 [0.948, 0.956] | 0.018 [0.015, 0.021] | a |
+      | series | 8 | 0.174 [0.167, 0.182] | greater | 0.819 [0.802, 0.834] | -0.486 [-0.559, -0.417] | 0.936 [0.930, 0.942] | -0.014 [-0.017, -0.011] | a |
+      | index | 2 | -0.003 [-0.004, -0.001] | equivalent | not defined | not defined | 0.854 [0.848, 0.859] | -0.058 [-0.063, -0.053] | c |
+      | index | 4 | -0.002 [-0.004, -0.000] | equivalent | not defined | not defined | 0.849 [0.843, 0.856] | -0.072 [-0.078, -0.066] | c |
+      | index | 6 | 0.000 [-0.002, 0.003] | equivalent | not defined | not defined | 0.831 [0.822, 0.840] | -0.086 [-0.094, -0.079] | c |
+      | index | 8 | -0.007 [-0.010, -0.004] | equivalent | not defined | not defined | 0.904 [0.898, 0.909] | -0.005 [-0.010, -0.001] | c |
+      | charge | 2 | 0.050 [0.041, 0.058] | greater | -0.159 [-0.376, 0.015] | -2.498 [-3.113, -2.081] | 0.868 [0.849, 0.888] | 0.012 [0.005, 0.019] | b |
+      | charge | 4 | 0.081 [0.072, 0.089] | greater | 0.406 [0.319, 0.484] | -0.705 [-0.876, -0.570] | 0.897 [0.882, 0.911] | -0.026 [-0.032, -0.020] | b |
+      | charge | 6 | 0.091 [0.083, 0.099] | greater | 0.742 [0.683, 0.800] | -1.181 [-1.471, -0.928] | 0.951 [0.940, 0.961] | -0.007 [-0.011, -0.002] | a |
+      | charge | 8 | 0.090 [0.081, 0.099] | greater | 0.617 [0.535, 0.689] | -1.205 [-1.435, -1.008] | 0.927 [0.912, 0.941] | -0.014 [-0.020, -0.009] | a |
+
+      Compute note (for the paper):
+      - Machine: 6 CPU cores, 15.4 GB RAM, no GPU.
+      - 9 memory-guard stops (`--max-rss-gb 4.5`), all at step boundaries
+        after the step was saved; no step repeated; no crash.
+      - 10 process segments, 4.35 h in total (09:19–19:08, with pauses for
+        decisions). The pilot estimated 5.42 h.
+      - Peak memory: the process's peak working set was 9.24 GB (L8 is_by
+        spectrum 20 ppm). The highest sampled value inside a step was
+        8.82 GB, reached in each is_by spectrum 20 ppm step at L4, L6 and L8.
+        Section G estimated ~2.5 GB and the pilot measured 3.69 GB. The heavy
+        step is is_by with 10 shuffle nulls on 264k tokens. The other is_by
+        steps peaked at ≤ 6.5 GB and all remaining steps at ≤ 5.9 GB (sampled
+        from L4 on; for L2 only the process peak is known).
+      - Units: 1,685 files, 204 MB; `analysis/v1_8/` is 216 MB in total.
+        Section G's < 30 MB did not count units.
+
+      Code record: `src/probe.py` sha256 `91c855ca705c1fa1` at the start of
+      the first segment (`7ab426b`) and at the end. The one commit in
+      between, `5679adf`, touches `STATUS.md` only. `summary.json` covers
+      only the final segment (start and end `5679adf`, `changed_during_run`
+      false; units computed 272, loaded 373; its timings), because a resumed
+      run writes the summary once, at the end. `outcomes.csv` is written
+      after the run by `analysis --probe-outcomes`, from the saved units;
+      nothing is refitted.
+
+      Outputs, sha256 (first 16 hex digits): `probe_results.csv`
+      c8880c16657ac033, `legibility.csv` 08142619b9da6535, `outcomes.csv`
+      989e724961ad3b5d, `selected_features.csv` df84372e1202ae52,
+      `summary.json` 491ce539c40dace0.
+
+      Open: the index fault checks (outcome (c) at every layer; one attempt
+      each, per Amendment 1).
 
 ## v1.1
 
@@ -2047,12 +2222,23 @@ stated, with the tests that show it (V1-4a's in `tests/test_inspector_runtime.py
   declared in `pyproject.toml`. They were already installed transitively,
   and the `uv.lock` diff only adds the project's own dependency entries: no
   package version changed. Tests: `tests/test_probe.py`.
+  Added after the run (2026-12-17): `analysis --probe-outcomes` →
+  `probe.write_outcomes`, the Amendment 1 reading (R vs I, f_I, outcome)
+  from the saved units into `analysis/v1_8/outcomes.csv`, with no refit.
+  It loads each aggregate unit with its fingerprint check. Tests:
+  `test_gain_recovered_raw_vs_input_and_outcome`,
+  `test_outcome_rows_f_I_only_where_raw_beats_input`, and the end-to-end
+  toy, which checks R − I against `legibility.csv`.
 
 ## Backlog (after v1; do not start early)
 
 V1-8 code:
 - `probe.code_state` sets `changed_during_run` by comparing git HEAD. It should compare file hashes instead (`src/probe.py` and the other modules the run imports), so that a docs-only commit during a run does not set it.
 - `build_dictionary.memory_check` reads the working set at step boundaries. On Windows the working set is trimmed under pressure, so the check misses peaks (V1-8: it read 0.51 GB right after an 8.10 GB peak). Guard on peak or private bytes, or check inside long steps.
+- The memory-heavy step is is_by in the primary config: 264k tokens, 10 shuffle nulls, peak 9.24 GB. Find what holds the memory (fold copies, standardised training copies, or bootstrap arrays) before the next probe run on this machine.
+- A resumed probe run writes `summary.json` once, at the end, so its units counts, timings and code record cover only the final segment. Keep a per-segment record (start, end, code, counts) appended under `analysis/v1_8/`.
+- V1-8 index fault checks (Amendment 1, outcome (c) at every layer): a HistGradientBoosting probe on raw dense, and the peak token ⊕ latent token + precursor inputs. One attempt each.
+- V1-8 follow-ups, out of scope there: group-level causal interventions on the SAE-16 sets selected for ladder, series and charge; linking these attributes to decoder choices; the same probes on data the SAEs were not trained on (an SAE validation chunk, another dataset).
 
 Data:
 - Candidate Finding 11 (inline modifications in stored `peptides`, 3.9% of the corpus, chunks 515–624): measure the impact by re-annotating the affected local spectra (chunks 520/572) with the bare sequence and diffing the stored labels; then decide on a fix (bare sequence in `extract._read_dataset_row`, or a guard in `annotate`) and whether the stored annotation, label audit, dictionary examples and descriptions need regenerating.
@@ -2510,3 +2696,4 @@ spectra with the bare sequence and diff).
 - 2026-12-17 — Candidate Finding 11 counted (read-only, from the cached benchmark parquet and the local chunks, during the V1-8 run): the test split's `sequence` column carries inline modifications in 24,849 of 111,312 rows; 3.9% of the corpus, chunks 515–624. Impact on stored labels not measured (backlog, Data).
 - 2026-12-17 — V1-8 full run, memory. The guard (`--max-rss-gb 4.5`) stopped the run at 10:09, after 0.82 h. The check followed L2 is_by spectrum 10 ppm, which was already saved. RSS was 6.76 GB at the check; the peak was 8.10 GB, reached during L2 is_by spectrum 20 ppm (pilot: 3.69 GB). Right after that peak the guard read 0.51 GB: it samples the working set at step boundaries, and Windows trims the working set under pressure. Resumed once with the same command at 10:41; the finished units loaded (0 s each). Policy from here: one resume; a second stop at the same step is reported, not resumed; the limit is not raised.
 - 2026-12-17 — V1-8 Amendment 1, decision rules, committed during the run before any full-run result was read: the outcome ladder (a)/(b)/(c), f_I, fault checks after a null, limitations. The categories are unchanged.
+- 2026-12-17 — V1-8 full run finished at 19:08, after 9 memory-guard stops and resumes (10 segments, 4.35 h, process peak 9.24 GB). No cell is legible: 19/20 "not legible" at k = 16, charge L6 "undetermined". Amendment 1 outcomes: ladder L2 b, L4 a, L6 b, L8 b; series and charge reach (a) at deeper layers; is_by (b) throughout; index (c) throughout, fault checks pending. The shuffle-null alarm comes from the null's design (input-only nulls are as high), not from leakage. `analysis --probe-outcomes` added. 292 tests pass.

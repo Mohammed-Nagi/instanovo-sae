@@ -3,6 +3,7 @@ annotator flags it uses. The real-checkpoint test is skipped without the file.""
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -432,6 +433,58 @@ def test_end_to_end_toy_tree(tmp_path, monkeypatch):
                                             "undetermined", "not decodable"}
     prim = [r for r in res if r["grouping"] == "spectrum" and r["tol_ppm"] == "20.0"]
     assert all(int(r["n_null"]) == 2 for r in prim)
+    # Amendment 1 reading, from the saved units: R - I agrees with legibility.csv's paired CI
+    outc = probe.write_outcomes(tmp_path, layers=(2,))
+    assert len(outc) == len(leg) and (od / probe.OUTCOMES_FILE).is_file()
+    by_key = {(r["attribute"], r["grouping"], float(r["tol_ppm"])): r for r in leg}
+    for r in outc:
+        lr = by_key[(r["attribute"], r["grouping"], r["tol_ppm"])]
+        assert r["raw_minus_input_ci_low"] == pytest.approx(float(lr["raw_dense_minus_input_ci_low"]), abs=1e-12)
+        assert r["raw_minus_input_ci_high"] == pytest.approx(float(lr["raw_dense_minus_input_ci_high"]), abs=1e-12)
+        assert r["f_I_defined"] == (r["raw_vs_input"] == "greater")
+        assert math.isnan(r["f_I_16"]) != r["f_I_defined"]
+        assert r["outcome"] in {"a", "b", "a or b", "c", "undetermined", "not decodable"}
+
+
+# --- Amendment 1: reading the results ---------------------------------------------------------------
+
+def test_gain_recovered_raw_vs_input_and_outcome():
+    assert probe.gain_recovered(0.85, 0.90, 0.80) == pytest.approx(0.5)
+    assert probe.gain_recovered(0.75, 0.90, 0.80) == pytest.approx(-0.5)      # SAE below input-only
+    assert probe.gain_recovered(0.30, 0.50, 0.10) == pytest.approx(0.5)       # rho, same form
+    d = 0.02
+    assert probe.raw_vs_input(0.021, 0.05, d) == "greater"
+    assert probe.raw_vs_input(-0.05, -0.021, d) == "less"
+    assert probe.raw_vs_input(-0.02, 0.02, d) == "equivalent"
+    assert probe.raw_vs_input(0.01, 0.03, d) == "undetermined"                # > 0 but not above delta
+    assert probe.outcome(False, "greater", 0.9, 1.0) == "not decodable"
+    assert probe.outcome(True, "greater", 0.51, 0.9) == "a"
+    assert probe.outcome(True, "greater", 0.1, 0.49) == "b"
+    assert probe.outcome(True, "greater", 0.4, 0.6) == "a or b"
+    assert probe.outcome(True, "equivalent", math.nan, math.nan) == "c"
+    assert probe.outcome(True, "less", math.nan, math.nan) == "c"
+    assert probe.outcome(True, "undetermined", math.nan, math.nan) == "undetermined"
+
+
+def test_outcome_rows_f_I_only_where_raw_beats_input():
+    rng = np.random.default_rng(0)
+    cfg = probe.PRIMARY_CONFIG
+    def cell(r, i, s16, s1):
+        est = {"raw_dense": r, "input_only": i, "sae_16": s16, "sae_1": s1}
+        rows = [{"attribute": "is_by", "layer": 2, "grouping": cfg[0], "tol_ppm": cfg[1], "probe": p,
+                 "estimate": v, "ci_low": (0.6 if p == "raw_dense" else math.nan),
+                 "null_max": (0.52 if p == "raw_dense" else math.nan)} for p, v in est.items()]
+        noise = rng.normal(0, 0.002, 200)                  # shared resamples: paired differences are tight
+        boots = {("is_by", 2) + cfg + (p,): v + noise for p, v in est.items()}
+        return probe.outcome_rows(rows, boots, (2,), attributes=("is_by",), configs=(cfg,))[0]
+    a = cell(0.90, 0.80, 0.88, 0.82)                       # f_I(16) = 0.8 -> a
+    assert a["raw_vs_input"] == "greater" and a["f_I_defined"]
+    assert a["f_I_16"] == pytest.approx(0.8) and a["f_I_1"] == pytest.approx(0.2) and a["outcome"] == "a"
+    b = cell(0.90, 0.80, 0.79, 0.70)                       # SAE-16 below input-only -> b
+    assert b["f_I_16"] < 0 and b["outcome"] == "b"
+    c = cell(0.85, 0.845, 0.84, 0.80)                      # R - I within delta -> not defined, c
+    assert c["raw_vs_input"] == "equivalent" and not c["f_I_defined"]
+    assert math.isnan(c["f_I_16"]) and math.isnan(c["f_I_16_ci_low"]) and c["outcome"] == "c"
 
 
 # --- resumability (implementation change, 2026-12-17) ----------------------------------------------

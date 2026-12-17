@@ -27,6 +27,7 @@ src/                       one source root (run with PYTHONPATH=src)
 ├── schema.py              on-disk schema versions
 ├── analysis.py            post-hoc analysis over eval outputs           (v1, new)
 ├── build_dictionary.py    builds the feature dictionary                  (v1, new)
+├── probe.py               V1-8 representational probing (labels, probes, outcomes)
 ├── detached.py            runs a long command without a console window, logs exit code
 └── inspector/             the tool                                       (v1, new)
     ├── runtime.py         explain(spectrum) (V1-4a), exact ablation (V1-4b)
@@ -61,8 +62,11 @@ sae_pipeline_outputs/
 ├── interpret/layer_{L}/archive/      superseded runs (unblinded_v1), provenance only;
 │                                      nothing reads it (schema.check_run_tag)
 ├── analysis/                          outputs of analysis.py
-│   └── v1_5/                          demo set, explanations, screen sample,
-│                                      screen/ablation/row_{r}_L{L}.parquet, screen results
+│   ├── v1_5/                          demo set, explanations, screen sample,
+│   │                                  screen/ablation/row_{r}_L{L}.parquet, screen results
+│   └── v1_8/                          probing: sample, labels_{20,10}ppm, chance, crosscheck,
+│                                      probe_results, legibility, outcomes, selected_features,
+│                                      summary; units/ (resumable run, ~200 MB); pilot_rerun/
 ├── logs/                              pipeline run logs
 └── dictionary/
     ├── layer_{L}.parquet              the contract between pipeline and tool

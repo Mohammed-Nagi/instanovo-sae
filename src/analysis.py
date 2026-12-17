@@ -1647,6 +1647,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--probe", action="store_true",
                         help="V1-8: probes, shuffle nulls, bootstrap CIs and legibility categories -> "
                              "analysis/v1_8/ (probe.run_probes; needs --probe-labels outputs)")
+    parser.add_argument("--probe-outcomes", action="store_true",
+                        help="V1-8 Amendment 1: R vs input-only, f_I and the a/b/c outcome per cell -> "
+                             "analysis/v1_8/outcomes.csv (probe.write_outcomes; reads the finished --probe run)")
     parser.add_argument("--pilot", action="store_true",
                         help="with --probe: layer 2, is_by, one fold of each probe, timed and extrapolated "
                              "-> analysis/v1_8/pilot.json")
@@ -1664,6 +1667,12 @@ def main(argv: list[str] | None = None) -> None:
         summary = probe.build_labels(args.root, args.checkpoint)
         print(json.dumps({k: summary[k] for k in ("n_spectra", "populations", "contamination_20ppm",
                                                   "crosscheck_ok", "timings_s")}, indent=1, default=float))
+        return
+
+    if args.probe_outcomes:
+        import probe
+        out = probe.write_outcomes(args.root, layers=tuple(args.layers))
+        print(f"{len(out)} rows -> {probe.out_dir(args.root) / probe.OUTCOMES_FILE}")
         return
 
     if args.probe:

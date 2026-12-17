@@ -1256,6 +1256,124 @@ def legibility_rows(results_rows, boot_store, layers, attributes=ATTRIBUTES, con
     return rows
 
 
+# --- Amendment 1 (2026-12-17): reading the results ---------------------------------------------
+# Registered before any full-run result was read (STATUS, V1-8, Amendment 1). Reported only: the
+# categories above are unchanged. R = raw dense, I = input-only, S = SAE-k.
+
+OUTCOMES_FILE = "outcomes.csv"
+F_I_MOST = 0.5          # "most of the gain": f_I above one half
+
+
+def gain_recovered(m_s, m_r, m_i):
+    """f_I = (M(S) - M(I)) / (M(R) - M(I)): the share of raw dense's gain over
+    input-only that an SAE probe recovers (the same form for AUROC and rho)."""
+    m_s, m_r, m_i = (np.asarray(x, float) for x in (m_s, m_r, m_i))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return (m_s - m_i) / (m_r - m_i)
+
+
+def raw_vs_input(lo: float, hi: float, delta: float) -> str:
+    """R vs I from the paired 95% CI of R - I with the registered delta."""
+    if lo > delta:
+        return "greater"
+    if hi < -delta:
+        return "less"
+    if lo >= -delta and hi <= delta:
+        return "equivalent"
+    return "undetermined"
+
+
+def outcome(decodable: bool, r_vs_i: str, f_lo: float, f_hi: float) -> str:
+    """The Amendment 1 outcome: a, b, 'a or b' (f_I CI straddles one half), c
+    (R equivalent to or below I: run the fault checks), undetermined, or not decodable."""
+    if not decodable:
+        return "not decodable"
+    if r_vs_i == "greater":
+        if f_lo > F_I_MOST:
+            return "a"
+        if f_hi < F_I_MOST:
+            return "b"
+        return "a or b"
+    if r_vs_i in ("equivalent", "less"):
+        return "c"
+    return "undetermined"
+
+
+def outcome_rows(results_rows, boot_store, layers, attributes=ATTRIBUTES, configs=CONFIGS) -> list[dict]:
+    """Per (attribute, layer, config): R - I with its paired CI, R vs I, f_I for
+    SAE-16 and SAE-1 (only where R > I, i.e. the CI lower bound of R - I exceeds
+    delta; otherwise not defined, the denominator being near zero or negative),
+    and the outcome from SAE-16. Decodability from the primary config, as for
+    the categories."""
+    res = {(r["attribute"], r["layer"], r["grouping"], r["tol_ppm"], r["probe"]): r for r in results_rows}
+    rows = []
+    for a in attributes:
+        delta = DELTA[TASK[a]]
+        for L in layers:
+            pg, pt = PRIMARY_CONFIG
+            rp = res[(a, L, pg, pt, "raw_dense")]
+            decodable = rp["ci_low"] > rp["null_max"]
+            for grouping, tol in configs:
+                key = (a, L, grouping, tol)
+                est = {p: res[key + (p,)]["estimate"] for p in ("raw_dense", "input_only", "sae_16", "sae_1")}
+                bR, bI = boot_store[key + ("raw_dense",)], boot_store[key + ("input_only",)]
+                lo, hi = ci(bR - bI)
+                rvi = raw_vs_input(lo, hi, delta)
+                row = {"attribute": a, "layer": L, "grouping": grouping, "tol_ppm": tol, "delta": delta,
+                       "decodable": bool(decodable), "raw_dense": est["raw_dense"],
+                       "input_only": est["input_only"], "raw_minus_input": est["raw_dense"] - est["input_only"],
+                       "raw_minus_input_ci_low": lo, "raw_minus_input_ci_high": hi, "raw_vs_input": rvi,
+                       "f_I_defined": rvi == "greater"}
+                for k in (16, 1):
+                    if rvi == "greater":
+                        f = float(gain_recovered(est[f"sae_{k}"], est["raw_dense"], est["input_only"]))
+                        flo, fhi = ci(gain_recovered(boot_store[key + (f"sae_{k}",)], bR, bI))
+                    else:
+                        f, flo, fhi = math.nan, math.nan, math.nan
+                    row |= {f"sae_{k}": est[f"sae_{k}"], f"f_I_{k}": f, f"f_I_{k}_ci_low": flo,
+                            f"f_I_{k}_ci_high": fhi}
+                row["outcome"] = outcome(decodable, rvi, row["f_I_16_ci_low"], row["f_I_16_ci_high"])
+                rows.append(row)
+    return rows
+
+
+def load_probe_results(root: Path, layers=LAYERS) -> tuple[list[dict], dict]:
+    """probe_results.csv rows and the bootstrap vectors from the saved aggregate
+    units, each unit checked against the current inputs, settings and SAE checkpoint."""
+    import csv
+    od = out_dir(root)
+    with open(od / "probe_results.csv", encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    floats = ("estimate", "ci_low", "ci_high", "null_mean", "null_max", "tol_ppm")
+    for r in rows:
+        r["layer"] = int(r["layer"])
+        for c in floats:
+            r[c] = float(r[c]) if r[c] != "" else math.nan
+    fp_parts = run_fingerprint_parts(root)
+    udir = od / UNITS_SUBDIR
+    boot_store = {}
+    for L in layers:
+        fp_parts[f"sae_L{L}"] = sha256_16(root / "sae" / f"layer_{L}" / "seed_0" / "checkpoint.pt")
+        fp_layer = _fingerprint(fp_parts | {"layer": L})
+        for a in ATTRIBUTES:
+            for grouping, tol in CONFIGS:
+                path = udir / _unit_name(f"L{L}", a, grouping, tol, "agg")
+                got = load_unit(path, fp_layer)
+                if got is None:
+                    raise FileNotFoundError(f"missing aggregate unit {path}; finish the probe run first")
+                for p, v in got[0].items():
+                    boot_store[(a, L, grouping, tol, p)] = v
+    return rows, boot_store
+
+
+def write_outcomes(root: Path, layers=LAYERS) -> list[dict]:
+    """analysis --probe-outcomes: outcomes.csv from the finished probe run (nothing is refitted)."""
+    rows, boot_store = load_probe_results(root, layers)
+    out = outcome_rows(rows, boot_store, tuple(layers))
+    _write_csv_atomic(out_dir(root) / OUTCOMES_FILE, out)
+    return out
+
+
 def _dictionary_context(root: Path, layer: int) -> dict[int, dict]:
     import pandas as pd
     path = root / "dictionary" / f"layer_{layer}.parquet"

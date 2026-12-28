@@ -333,8 +333,6 @@ def test_reliable_association_list_cut_order_and_summary():
 
 import math  # noqa: E402
 
-import numpy as np  # noqa: E402
-
 from analysis import (  # noqa: E402
     HF_TEST_OFFSET,
     demo_group_b,

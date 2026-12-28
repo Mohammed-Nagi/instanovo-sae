@@ -1819,11 +1819,17 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
       - Amendment 1 outcomes, `ladder` first:
         - ladder: L2 (b), L4 (a), L6 (b), L8 (b). R − I grows with depth
           (0.039 → 0.158). SAE-16 recovers 0.74 [0.71, 0.78] of it at L4,
-          about 0.4 at L6 and L8, and is below I at L2.
+          about 0.4 at L6 and L8, and is below I at L2. SAE-16 − raw-16
+          beside it: L2 0.002 (tie), L4 0.011, L6 −0.033, L8 −0.038.
         - is_by: (b) at every layer. series: (b) at L2, (a) at L4–8.
           charge: (b) at L2 and L4, (a) at L6 and L8.
+        - Basis in the six (a) cells (SAE-16 − raw-16): ladder L4 0.011,
+          series L4 0.008, series L6 0.018 (SAE better); series L8 −0.014,
+          charge L6 −0.007, charge L8 −0.014 (raw units better). In the last
+          three, 16 raw units recover more of the gain than 16 SAE features.
         - index: (c) at every layer. R ≈ I, because input-only already
-          reaches ρ 0.965. The fault checks (Amendment 1) have not been run.
+          reaches ρ 0.965. The fault checks came later (Amendment 2
+          results).
         - In every (a) cell the registered category is still "not legible"
           (charge L6 "undetermined"). SAE-16 recovers most of R's gain over
           the input but stays more than δ below R.
@@ -1831,7 +1837,8 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
           feature never beats input-only.
       - f_I against the above-chance fraction (C.5): the above-chance
         fraction of SAE-16 is 0.74–0.95 in every cell, while f_I ranges from
-        −0.85 to 0.86. Read alone, the above-chance fraction would have
+        −0.85 (is_by L2; SAE-16 − raw-16 −0.006) to 0.86 (series L6; 0.018).
+        Read alone, the above-chance fraction would have
         called every cell "most recovered".
       - Basis (SAE-16 − raw-16): the SAE is better in 5 cells and worse in
         13, with 2 ties (CI includes 0). All differences are within ±0.09.
@@ -1885,28 +1892,28 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
 
       Primary table (Amendment 1; f_I only where R > I):
 
-      | attribute | L | R − I | R vs I | f_I (SAE-16) | f_I (SAE-1) | above-chance fraction (SAE-16) | SAE-16 − raw-16 | outcome |
+      | attribute | L | R − I | R vs I | f_I (SAE-16) | SAE-16 − raw-16 | f_I (SAE-1) | above-chance fraction (SAE-16) | outcome |
       |---|---|---|---|---|---|---|---|---|
-      | ladder | 2 | 0.039 [0.031, 0.048] | greater | -0.458 [-0.795, -0.216] | -1.818 [-2.489, -1.369] | 0.831 [0.809, 0.855] | 0.002 [-0.004, 0.008] | b |
-      | ladder | 4 | 0.121 [0.112, 0.130] | greater | 0.742 [0.707, 0.775] | -0.217 [-0.294, -0.143] | 0.926 [0.916, 0.936] | 0.011 [0.006, 0.016] | a |
-      | ladder | 6 | 0.147 [0.138, 0.156] | greater | 0.440 [0.396, 0.481] | -0.849 [-0.972, -0.741] | 0.816 [0.804, 0.829] | -0.033 [-0.038, -0.027] | b |
-      | ladder | 8 | 0.158 [0.149, 0.167] | greater | 0.395 [0.356, 0.433] | -0.810 [-0.925, -0.709] | 0.791 [0.780, 0.803] | -0.038 [-0.044, -0.032] | b |
-      | is_by | 2 | 0.028 [0.026, 0.029] | greater | -0.846 [-0.944, -0.756] | -3.132 [-3.357, -2.924] | 0.868 [0.864, 0.873] | -0.006 [-0.008, -0.005] | b |
-      | is_by | 4 | 0.068 [0.066, 0.070] | greater | 0.190 [0.160, 0.219] | -0.962 [-1.012, -0.913] | 0.871 [0.867, 0.876] | 0.001 [-0.000, 0.003] | b |
-      | is_by | 6 | 0.088 [0.086, 0.090] | greater | 0.057 [0.026, 0.087] | -2.134 [-2.212, -2.060] | 0.814 [0.809, 0.819] | -0.018 [-0.020, -0.016] | b |
-      | is_by | 8 | 0.095 [0.092, 0.097] | greater | -0.241 [-0.281, -0.202] | -2.177 [-2.258, -2.098] | 0.741 [0.735, 0.748] | -0.025 [-0.028, -0.022] | b |
-      | series | 2 | 0.109 [0.103, 0.115] | greater | 0.347 [0.304, 0.392] | -0.769 [-0.840, -0.701] | 0.833 [0.823, 0.844] | 0.008 [0.002, 0.014] | b |
-      | series | 4 | 0.154 [0.148, 0.160] | greater | 0.675 [0.654, 0.695] | -0.384 [-0.441, -0.332] | 0.894 [0.887, 0.901] | 0.008 [0.004, 0.012] | a |
-      | series | 6 | 0.170 [0.163, 0.177] | greater | 0.862 [0.852, 0.872] | -0.578 [-0.643, -0.513] | 0.952 [0.948, 0.956] | 0.018 [0.015, 0.021] | a |
-      | series | 8 | 0.174 [0.167, 0.182] | greater | 0.819 [0.802, 0.834] | -0.486 [-0.559, -0.417] | 0.936 [0.930, 0.942] | -0.014 [-0.017, -0.011] | a |
-      | index | 2 | -0.003 [-0.004, -0.001] | equivalent | not defined | not defined | 0.854 [0.848, 0.859] | -0.058 [-0.063, -0.053] | c |
-      | index | 4 | -0.002 [-0.004, -0.000] | equivalent | not defined | not defined | 0.849 [0.843, 0.856] | -0.072 [-0.078, -0.066] | c |
-      | index | 6 | 0.000 [-0.002, 0.003] | equivalent | not defined | not defined | 0.831 [0.822, 0.840] | -0.086 [-0.094, -0.079] | c |
-      | index | 8 | -0.007 [-0.010, -0.004] | equivalent | not defined | not defined | 0.904 [0.898, 0.909] | -0.005 [-0.010, -0.001] | c |
-      | charge | 2 | 0.050 [0.041, 0.058] | greater | -0.159 [-0.376, 0.015] | -2.498 [-3.113, -2.081] | 0.868 [0.849, 0.888] | 0.012 [0.005, 0.019] | b |
-      | charge | 4 | 0.081 [0.072, 0.089] | greater | 0.406 [0.319, 0.484] | -0.705 [-0.876, -0.570] | 0.897 [0.882, 0.911] | -0.026 [-0.032, -0.020] | b |
-      | charge | 6 | 0.091 [0.083, 0.099] | greater | 0.742 [0.683, 0.800] | -1.181 [-1.471, -0.928] | 0.951 [0.940, 0.961] | -0.007 [-0.011, -0.002] | a |
-      | charge | 8 | 0.090 [0.081, 0.099] | greater | 0.617 [0.535, 0.689] | -1.205 [-1.435, -1.008] | 0.927 [0.912, 0.941] | -0.014 [-0.020, -0.009] | a |
+      | ladder | 2 | 0.039 [0.031, 0.048] | greater | -0.458 [-0.795, -0.216] | 0.002 [-0.004, 0.008] | -1.818 [-2.489, -1.369] | 0.831 [0.809, 0.855] | b |
+      | ladder | 4 | 0.121 [0.112, 0.130] | greater | 0.742 [0.707, 0.775] | 0.011 [0.006, 0.016] | -0.217 [-0.294, -0.143] | 0.926 [0.916, 0.936] | a |
+      | ladder | 6 | 0.147 [0.138, 0.156] | greater | 0.440 [0.396, 0.481] | -0.033 [-0.038, -0.027] | -0.849 [-0.972, -0.741] | 0.816 [0.804, 0.829] | b |
+      | ladder | 8 | 0.158 [0.149, 0.167] | greater | 0.395 [0.356, 0.433] | -0.038 [-0.044, -0.032] | -0.810 [-0.925, -0.709] | 0.791 [0.780, 0.803] | b |
+      | is_by | 2 | 0.028 [0.026, 0.029] | greater | -0.846 [-0.944, -0.756] | -0.006 [-0.008, -0.005] | -3.132 [-3.357, -2.924] | 0.868 [0.864, 0.873] | b |
+      | is_by | 4 | 0.068 [0.066, 0.070] | greater | 0.190 [0.160, 0.219] | 0.001 [-0.000, 0.003] | -0.962 [-1.012, -0.913] | 0.871 [0.867, 0.876] | b |
+      | is_by | 6 | 0.088 [0.086, 0.090] | greater | 0.057 [0.026, 0.087] | -0.018 [-0.020, -0.016] | -2.134 [-2.212, -2.060] | 0.814 [0.809, 0.819] | b |
+      | is_by | 8 | 0.095 [0.092, 0.097] | greater | -0.241 [-0.281, -0.202] | -0.025 [-0.028, -0.022] | -2.177 [-2.258, -2.098] | 0.741 [0.735, 0.748] | b |
+      | series | 2 | 0.109 [0.103, 0.115] | greater | 0.347 [0.304, 0.392] | 0.008 [0.002, 0.014] | -0.769 [-0.840, -0.701] | 0.833 [0.823, 0.844] | b |
+      | series | 4 | 0.154 [0.148, 0.160] | greater | 0.675 [0.654, 0.695] | 0.008 [0.004, 0.012] | -0.384 [-0.441, -0.332] | 0.894 [0.887, 0.901] | a |
+      | series | 6 | 0.170 [0.163, 0.177] | greater | 0.862 [0.852, 0.872] | 0.018 [0.015, 0.021] | -0.578 [-0.643, -0.513] | 0.952 [0.948, 0.956] | a |
+      | series | 8 | 0.174 [0.167, 0.182] | greater | 0.819 [0.802, 0.834] | -0.014 [-0.017, -0.011] | -0.486 [-0.559, -0.417] | 0.936 [0.930, 0.942] | a |
+      | index | 2 | -0.003 [-0.004, -0.001] | equivalent | not defined | -0.058 [-0.063, -0.053] | not defined | 0.854 [0.848, 0.859] | c |
+      | index | 4 | -0.002 [-0.004, -0.000] | equivalent | not defined | -0.072 [-0.078, -0.066] | not defined | 0.849 [0.843, 0.856] | c |
+      | index | 6 | 0.000 [-0.002, 0.003] | equivalent | not defined | -0.086 [-0.094, -0.079] | not defined | 0.831 [0.822, 0.840] | c |
+      | index | 8 | -0.007 [-0.010, -0.004] | equivalent | not defined | -0.005 [-0.010, -0.001] | not defined | 0.904 [0.898, 0.909] | c |
+      | charge | 2 | 0.050 [0.041, 0.058] | greater | -0.159 [-0.376, 0.015] | 0.012 [0.005, 0.019] | -2.498 [-3.113, -2.081] | 0.868 [0.849, 0.888] | b |
+      | charge | 4 | 0.081 [0.072, 0.089] | greater | 0.406 [0.319, 0.484] | -0.026 [-0.032, -0.020] | -0.705 [-0.876, -0.570] | 0.897 [0.882, 0.911] | b |
+      | charge | 6 | 0.091 [0.083, 0.099] | greater | 0.742 [0.683, 0.800] | -0.007 [-0.011, -0.002] | -1.181 [-1.471, -0.928] | 0.951 [0.940, 0.961] | a |
+      | charge | 8 | 0.090 [0.081, 0.099] | greater | 0.617 [0.535, 0.689] | -0.014 [-0.020, -0.009] | -1.205 [-1.435, -1.008] | 0.927 [0.912, 0.941] | a |
 
       Compute note (for the paper):
       - Machine: 6 CPU cores, 15.4 GB RAM, no GPU.
@@ -1938,8 +1945,7 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
       989e724961ad3b5d, `selected_features.csv` df84372e1202ae52,
       `summary.json` 491ce539c40dace0.
 
-      Open: the index fault checks (outcome (c) at every layer; one attempt
-      each, per Amendment 1).
+      Open at that point: the index fault checks. Run on 2026-12-28, below.
 
       Amendment 2 (2026-12-28, post hoc: written after the main results were
       read, committed before anything below was computed). The registered
@@ -1980,6 +1986,98 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
         specified there, and reported as checks only.
       - Reporting: SAE-16 − raw-16 is shown beside f_I wherever f_I is
         reported.
+
+      Amendment 2 results (2026-12-28). Within-spectrum AUROC from the saved
+      test scores, no refits (`analysis --probe-within`). The registered
+      results above are unchanged.
+      - Ladder: the peak-level claim holds at L4, L6 and L8 in both versions,
+        and is dropped at L2 (CI lower bound 0.018 for same-spectrum pairs,
+        0.012 for same-series pairs). So the claim that the encoder
+        represents ladder structure passes the registered rule at L4–L8 and
+        is dropped at L2.
+      - series, is_by, charge: the claim holds in all 12 cells.
+      - Spectrum quality does not explain the gain: within-spectrum R − I is
+        within 0.02 of the pooled value in every same-spectrum cell.
+      - SAE features on ladder: SAE-16 is above raw-16 at L4 only (0.017) and
+        below it at L6 and L8 (−0.034, −0.021). Within-spectrum f_I is
+        0.80 at L4, 0.47 at L6 and 0.51 at L8; the last two CIs include 0.5.
+        The Amendment 1 outcomes do not change.
+      - Series imbalance, checked against the labels: 93.4% of y and 83.8% of
+        b peaks are ladder members.
+      - Open confound, found while checking the labels (no scores used):
+        fragment charge separates ladder members much more than series does.
+        In spectra where both charges are allowed (z ≥ 3), 91.7% of 1+ but
+        33.7% of 2+ peaks are ladder members (a ladder partner must share the
+        charge, and 2+ peaks are fewer). Pairs of a 1+ member and a 2+
+        non-member are 39% of the same-spectrum pairs and 48% of the
+        same-series pairs. R decodes charge better than I does (charge R − I
+        0.05–0.09), so part of the ladder gain may be charge. Neither
+        registered version controls for it. Not computed: pairs that also
+        share the charge need their own amendment first (7,767 same-series
+        pairs in 901 spectra are 1+ against 1+).
+      - Weighting: spectra count by their number of pairs, and only spectra
+        with a member and a non-member contribute (59% for ladder, 47% for
+        the same-series version).
+      - Verification: every fold's saved scores reproduce the reported fold
+        metric; `spectrum_id` maps one to one onto (chunk, spectrum) for all
+        2,400 spectra, so the main run's grouping was already correct. Three
+        cells (R and I at ladder L6 and charge L4, R at same-series ladder
+        L2) were recomputed one spectrum at a time with sklearn and agree to
+        1e-9. The same-series version drops the 28 ladder peaks that match
+        both a b and a y ion.
+
+      | attribute (pairs) | L | R | I | SAE-16 | raw-16 | R − I within | R − I pooled | claim | f_I (SAE-16) within | SAE-16 − raw-16 within | spectra | pairs |
+      |---|---|---|---|---|---|---|---|---|---|---|---|---|
+      | ladder | 2 | 0.806 | 0.777 | 0.786 | 0.781 | 0.029 [0.018, 0.039] | 0.039 | dropped | not defined | 0.005 [−0.002, 0.012] | 1,425 of 2,398 | 36,376 |
+      | ladder | 4 | 0.898 | 0.777 | 0.873 | 0.856 | 0.120 [0.109, 0.132] | 0.121 | holds | 0.799 [0.744, 0.855] | 0.017 [0.008, 0.026] | 1,425 of 2,398 | 36,376 |
+      | ladder | 6 | 0.927 | 0.777 | 0.848 | 0.881 | 0.149 [0.138, 0.160] | 0.147 | holds | 0.473 [0.416, 0.525] | −0.034 [−0.042, −0.026] | 1,425 of 2,398 | 36,376 |
+      | ladder | 8 | 0.942 | 0.777 | 0.861 | 0.882 | 0.165 [0.153, 0.175] | 0.158 | holds | 0.509 [0.462, 0.551] | −0.021 [−0.029, −0.012] | 1,425 of 2,398 | 36,376 |
+      | ladder (same series) | 2 | 0.777 | 0.751 | 0.755 | 0.755 | 0.026 [0.012, 0.039] | 0.039 | dropped | not defined | 0.000 [−0.010, 0.009] | 1,119 of 2,398 | 16,739 |
+      | ladder (same series) | 4 | 0.886 | 0.751 | 0.856 | 0.837 | 0.135 [0.119, 0.149] | 0.121 | holds | 0.783 [0.715, 0.848] | 0.020 [0.009, 0.030] | 1,119 of 2,398 | 16,739 |
+      | ladder (same series) | 6 | 0.918 | 0.751 | 0.829 | 0.867 | 0.167 [0.153, 0.181] | 0.147 | holds | 0.465 [0.401, 0.526] | −0.039 [−0.049, −0.029] | 1,119 of 2,398 | 16,739 |
+      | ladder (same series) | 8 | 0.935 | 0.751 | 0.846 | 0.875 | 0.184 [0.169, 0.198] | 0.158 | holds | 0.515 [0.456, 0.567] | −0.030 [−0.040, −0.019] | 1,119 of 2,398 | 16,739 |
+      | series | 2 | 0.910 | 0.793 | 0.842 | 0.838 | 0.117 [0.109, 0.125] | 0.109 | holds | 0.421 [0.362, 0.477] | 0.004 [−0.004, 0.012] | 2,328 of 2,398 | 105,297 |
+      | series | 4 | 0.956 | 0.793 | 0.909 | 0.903 | 0.163 [0.155, 0.171] | 0.154 | holds | 0.711 [0.686, 0.736] | 0.006 [0.000, 0.011] | 2,328 of 2,398 | 105,297 |
+      | series | 6 | 0.978 | 0.793 | 0.959 | 0.942 | 0.185 [0.176, 0.193] | 0.170 | holds | 0.896 [0.883, 0.908] | 0.017 [0.013, 0.021] | 2,328 of 2,398 | 105,297 |
+      | series | 8 | 0.986 | 0.793 | 0.959 | 0.968 | 0.193 [0.184, 0.201] | 0.174 | holds | 0.862 [0.845, 0.878] | −0.009 [−0.012, −0.005] | 2,328 of 2,398 | 105,297 |
+      | is_by | 2 | 0.870 | 0.839 | 0.825 | 0.832 | 0.030 [0.028, 0.032] | 0.028 | holds | −0.459 [−0.539, −0.385] | −0.007 [−0.008, −0.005] | 2,398 of 2,400 | 3,295,648 |
+      | is_by | 4 | 0.913 | 0.839 | 0.862 | 0.861 | 0.074 [0.071, 0.076] | 0.068 | holds | 0.313 [0.287, 0.340] | 0.001 [−0.001, 0.003] | 2,398 of 2,400 | 3,295,648 |
+      | is_by | 6 | 0.934 | 0.839 | 0.857 | 0.874 | 0.095 [0.092, 0.097] | 0.088 | holds | 0.189 [0.158, 0.218] | −0.017 [−0.020, −0.014] | 2,398 of 2,400 | 3,295,648 |
+      | is_by | 8 | 0.941 | 0.839 | 0.837 | 0.854 | 0.101 [0.098, 0.104] | 0.095 | holds | −0.020 [−0.059, 0.015] | −0.017 [−0.020, −0.014] | 2,398 of 2,400 | 3,295,648 |
+      | charge | 2 | 0.928 | 0.888 | 0.874 | 0.872 | 0.041 [0.029, 0.052] | 0.050 | holds | −0.334 [−0.754, −0.054] | 0.002 [−0.007, 0.010] | 604 of 918 | 24,077 |
+      | charge | 4 | 0.963 | 0.888 | 0.915 | 0.943 | 0.075 [0.064, 0.086] | 0.081 | holds | 0.359 [0.228, 0.467] | −0.029 [−0.036, −0.021] | 604 of 918 | 24,077 |
+      | charge | 6 | 0.972 | 0.888 | 0.947 | 0.957 | 0.085 [0.073, 0.095] | 0.091 | holds | 0.707 [0.618, 0.779] | −0.009 [−0.015, −0.004] | 604 of 918 | 24,077 |
+      | charge | 8 | 0.973 | 0.888 | 0.936 | 0.951 | 0.085 [0.074, 0.096] | 0.090 | holds | 0.563 [0.454, 0.658] | −0.016 [−0.023, −0.010] | 604 of 918 | 24,077 |
+
+      Index fault checks (2026-12-28, `analysis --probe-index-checks`, one
+      attempt each, all four layers). Index is excluded from the paper's
+      claims whatever these show (Amendment 2).
+      - Both checks are equivalent to input-only at every layer (δ 0.04), so
+        outcome (c) stands: the encoder exposes nothing about the ion index
+        beyond the input to these probes.
+      - 31,268 peaks, 2,398 spectra, the registered folds and bootstrap.
+        Refitting raw dense on fold 0 reproduces the main run's scores
+        exactly at every layer, so the tokens are aligned.
+      - The context-token ridge (1,539 inputs, float32) raised an
+        ill-conditioning warning. It does not matter: solved in float64, ρ
+        changes by less than 1e-5 at every layer.
+      - 386 s, process peak 2.93 GB, no guard stop.
+
+      | L | check | ρ | I | check − I | check vs I | check − R |
+      |---|---|---|---|---|---|---|
+      | 2 | 1. nonlinear on raw dense | 0.962 [0.960, 0.964] | 0.965 | −0.003 [−0.004, −0.001] | equivalent | 0.000 [−0.001, 0.001] |
+      | 2 | 2. peak + latent + precursor | 0.956 [0.954, 0.958] | 0.965 | −0.008 [−0.010, −0.007] | equivalent | −0.006 [−0.007, −0.005] |
+      | 4 | 1. nonlinear on raw dense | 0.966 [0.964, 0.968] | 0.965 | 0.001 [0.000, 0.003] | equivalent | 0.004 [0.002, 0.005] |
+      | 4 | 2. peak + latent + precursor | 0.952 [0.950, 0.955] | 0.965 | −0.012 [−0.015, −0.010] | equivalent | −0.010 [−0.012, −0.009] |
+      | 6 | 1. nonlinear on raw dense | 0.967 [0.965, 0.969] | 0.965 | 0.002 [0.000, 0.004] | equivalent | 0.002 [0.001, 0.004] |
+      | 6 | 2. peak + latent + precursor | 0.957 [0.955, 0.960] | 0.965 | −0.007 [−0.010, −0.004] | equivalent | −0.008 [−0.009, −0.006] |
+      | 8 | 1. nonlinear on raw dense | 0.962 [0.960, 0.964] | 0.965 | −0.002 [−0.005, 0.000] | equivalent | 0.005 [0.003, 0.006] |
+      | 8 | 2. peak + latent + precursor | 0.954 [0.952, 0.957] | 0.965 | −0.010 [−0.013, −0.007] | equivalent | −0.003 [−0.005, −0.002] |
+
+      Outputs, sha256 (first 16 hex digits): `within_spectrum.csv`
+      e0592625eaaff1a5, `index_fault_checks.csv` 3f6d6aa63029f95f; 40 more
+      units (`check_index_*`). `src/probe.py` 2ccd4c557a3ee21e. The main
+      run's output files are byte-identical to the hashes above.
 
 ## v1.1
 
@@ -2269,6 +2367,13 @@ stated, with the tests that show it (V1-4a's in `tests/test_inspector_runtime.py
   `test_gain_recovered_raw_vs_input_and_outcome`,
   `test_outcome_rows_f_I_only_where_raw_beats_input`, and the end-to-end
   toy, which checks R − I against `legibility.csv`.
+  Added 2026-12-28: `analysis --probe-within` → `probe.write_within`
+  (Amendment 2, `analysis/v1_8/within_spectrum.csv`, no refit) and
+  `analysis --probe-index-checks` → `probe.run_index_checks` (the Amendment
+  1 fault checks, `analysis/v1_8/index_fault_checks.csv`, resumable per
+  fold). The registered run and its settings are unchanged. Tests:
+  `test_within_*`, `test_spectrum_codes_refuse_a_repeated_id`, and the
+  end-to-end toy.
 
 ## Backlog (after v1; do not start early)
 
@@ -2277,7 +2382,7 @@ V1-8 code:
 - `build_dictionary.memory_check` reads the working set at step boundaries. On Windows the working set is trimmed under pressure, so the check misses peaks (V1-8: it read 0.51 GB right after an 8.10 GB peak). Guard on peak or private bytes, or check inside long steps.
 - The memory-heavy step is is_by in the primary config: 264k tokens, 10 shuffle nulls, peak 9.24 GB. Find what holds the memory (fold copies, standardised training copies, or bootstrap arrays) before the next probe run on this machine.
 - A resumed probe run writes `summary.json` once, at the end, so its units counts, timings and code record cover only the final segment. Keep a per-segment record (start, end, code, counts) appended under `analysis/v1_8/`.
-- V1-8 index fault checks (Amendment 1, outcome (c) at every layer): a HistGradientBoosting probe on raw dense, and the peak token ⊕ latent token + precursor inputs. One attempt each.
+- V1-8 ladder, same-charge pairs: repeat the within-spectrum ladder metric with pairs that share series and charge (see "Open confound" in the Amendment 2 results). Needs an amendment before computing.
 - V1-8 follow-ups, out of scope there: group-level causal interventions on the SAE-16 sets selected for ladder, series and charge; linking these attributes to decoder choices; the same probes on data the SAEs were not trained on (an SAE validation chunk, another dataset).
 
 Data:
@@ -2738,3 +2843,4 @@ spectra with the bare sequence and diff).
 - 2026-12-17 — V1-8 Amendment 1, decision rules, committed during the run before any full-run result was read: the outcome ladder (a)/(b)/(c), f_I, fault checks after a null, limitations. The categories are unchanged.
 - 2026-12-17 — V1-8 full run finished at 19:08, after 9 memory-guard stops and resumes (10 segments, 4.35 h, process peak 9.24 GB). No cell is legible: 19/20 "not legible" at k = 16, charge L6 "undetermined". Amendment 1 outcomes: ladder L2 b, L4 a, L6 b, L8 b; series and charge reach (a) at deeper layers; is_by (b) throughout; index (c) throughout, fault checks pending. The shuffle-null alarm comes from the null's design (input-only nulls are as high), not from leakage. `analysis --probe-outcomes` added. 292 tests pass.
 - 2026-12-28 — V1-8 Amendment 2 (post hoc, committed before computing): within-spectrum AUROC for ladder, series, is_by and charge, with a same-series version for ladder, and the rule for the peak-level claim. Index excluded from the paper's claims whatever the fault checks show. The registered results are unchanged.
+- 2026-12-28 — V1-8 Amendment 2 results: within spectra, the encoder's gain over input-only holds for ladder at L4–L8 (both versions) and is dropped at L2; it holds in all 12 series, is_by and charge cells. Open confound: 2+ peaks are rarely ladder members (34% vs 92%), and neither version controls for charge. Index fault checks: both equivalent to input-only at every layer, (c) stands, index excluded from claims. SAE-16 − raw-16 now shown beside f_I. 295 tests pass.

@@ -65,7 +65,8 @@ sae_pipeline_outputs/
 │   ├── v1_5/                          demo set, explanations, screen sample,
 │   │                                  screen/ablation/row_{r}_L{L}.parquet, screen results
 │   └── v1_8/                          probing: sample, labels_{20,10}ppm, chance, crosscheck,
-│                                      probe_results, legibility, outcomes, selected_features,
+│                                      probe_results, legibility, outcomes, within_spectrum,
+│                                      index_fault_checks, selected_features,
 │                                      summary; units/ (resumable run, ~200 MB); pilot_rerun/
 ├── logs/                              pipeline run logs
 └── dictionary/

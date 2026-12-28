@@ -444,6 +444,65 @@ def test_end_to_end_toy_tree(tmp_path, monkeypatch):
         assert r["f_I_defined"] == (r["raw_vs_input"] == "greater")
         assert math.isnan(r["f_I_16"]) != r["f_I_defined"]
         assert r["outcome"] in {"a", "b", "a or b", "c", "undetermined", "not decodable"}
+    # Amendment 2, from the saved fold scores; the pooled column repeats probe_results.csv
+    wit = probe.write_within(tmp_path, layers=(2,))
+    assert [(r["attribute"], r["pairs"]) for r in wit] == [
+        ("ladder", "same_spectrum"), ("ladder", "same_spectrum_and_series"), ("series", "same_spectrum"),
+        ("is_by", "same_spectrum"), ("charge", "same_spectrum")]
+    est = {(r["attribute"], r["probe"]): float(r["estimate"]) for r in prim}
+    for r in wit:
+        assert r["raw_dense_pooled"] == pytest.approx(est[(r["attribute"], "raw_dense")])
+        assert r["peak_level_claim"] == (r["raw_minus_input_ci_low"] > 0.02)
+        assert math.isnan(r["f_I_16"]) != r["peak_level_claim"]
+    assert wit[1]["n_pairs"] <= wit[0]["n_pairs"]
+    # index fault checks: both checks, resumable, same folds (fold 0 of raw dense is refitted and compared)
+    chk = probe.run_index_checks(tmp_path, layers=(2,), log=lambda *_: None)
+    assert [r["check"] for r in chk] == list(probe.INDEX_CHECKS)
+    assert all(r["raw_dense_refit_max_abs_diff"] < 1e-6 for r in chk)
+    assert probe.run_index_checks(tmp_path, layers=(2,), log=lambda *_: None) == chk
+
+
+def test_within_group_pairs_equal_brute_force():
+    rng = np.random.default_rng(0)
+    n, G = 400, 23
+    g = rng.integers(0, G - 1, n)                       # the last group is empty
+    y = rng.random(n) < 0.3 + 0.4 * (g % 2)
+    y[g == 3], y[g == 4] = True, False                  # single-class groups give no pairs
+    s = np.round(rng.normal(size=n) + 0.5 * y, 1)       # ties
+    U, T = probe.within_group_pairs(s, y, g, G)
+    for k in range(G):
+        p, q = s[(g == k) & y], s[(g == k) & ~y]
+        assert T[k] == len(p) * len(q)
+        assert U[k] == pytest.approx(sum((a > b) + 0.5 * (a == b) for a in p for b in q))
+        if T[k]:
+            assert U[k] / T[k] == pytest.approx(roc_auc_score(y[g == k], s[g == k]))
+
+
+def test_within_metric_ignores_spectrum_level_scores_and_weights_by_multiplicity():
+    # a score that only separates spectra (high-rate spectra score higher) is at chance within spectra
+    rng = np.random.default_rng(1)
+    g = np.repeat(np.arange(40), 30)
+    rate = np.where(np.arange(40) % 2, 0.9, 0.1)
+    y = rng.random(len(g)) < rate[g]
+    U, T = probe.within_group_pairs(rate[g], y, g, 40)
+    assert roc_auc_score(y, rate[g]) > 0.8 and U.sum() / T.sum() == 0.5
+    # adding a per-spectrum offset changes nothing within spectra
+    s = rng.normal(size=len(g)) + y
+    a, b = (probe.within_group_pairs(x, y, g, 40)[0] for x in (s, s + 100 * rate[g]))
+    assert np.array_equal(a, b)
+    # bootstrap: multiplicity m counts a spectrum's own pairs m times
+    U, T = probe.within_group_pairs(s, y, g, 40)
+    M = np.vstack([np.ones(40, int), rng.integers(0, 4, 40)])
+    est, boot = probe.within_metric([U], [T], [M])
+    assert boot[0] == pytest.approx(est)
+    reps = np.repeat(np.arange(40), M[1])
+    assert boot[1] == pytest.approx(U[reps].sum() / T[reps].sum())
+
+
+def test_spectrum_codes_refuse_a_repeated_id():
+    assert np.array_equal(probe._spectrum_codes(np.array([7, 7, 9]), np.array([0, 0, 1])), [0, 0, 1])
+    with pytest.raises(RuntimeError):
+        probe._spectrum_codes(np.array([7, 7, 7]), np.array([0, 0, 1]))
 
 
 # --- Amendment 1: reading the results ---------------------------------------------------------------

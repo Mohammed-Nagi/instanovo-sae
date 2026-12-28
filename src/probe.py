@@ -1374,6 +1374,274 @@ def write_outcomes(root: Path, layers=LAYERS) -> list[dict]:
     return out
 
 
+# --- Amendment 2 (2026-12-28, post hoc): within-spectrum AUROC -------------------------------------
+# Committed before anything here was computed (STATUS, V1-8, Amendment 2). Input-only sees no other
+# peaks, while an encoder token attends to the whole spectrum, so pooled R - I can reflect spectrum
+# quality. Here only positive-negative pairs of the same spectrum count. The test scores come from
+# the saved units; nothing is refitted.
+
+WITHIN_FILE = "within_spectrum.csv"
+WITHIN_ATTRIBUTES = ("ladder", "series", "is_by", "charge")
+WITHIN_PROBES = ("raw_dense", "input_only", "sae_16", "raw_16")
+WITHIN_MIN_GAIN = 0.02      # the peak-level claim needs the CI lower bound of R - I above this
+
+
+def within_group_pairs(score, y, group: np.ndarray, n_groups: int) -> tuple[np.ndarray, np.ndarray]:
+    """Per group (codes 0..n_groups-1): the Mann-Whitney count U (pairs the
+    positive wins, ties one half) and the number of positive-negative pairs,
+    counting only pairs inside the group."""
+    y = np.asarray(y).astype(bool)
+    score, group = np.asarray(score), np.asarray(group)
+    pairs = (np.bincount(group, weights=y, minlength=n_groups)
+             * np.bincount(group, weights=~y, minlength=n_groups))
+    if len(y) == 0:
+        return np.zeros(n_groups), pairs
+    order = np.lexsort((score, group))
+    s, g, yo = score[order], group[order], y[order]
+    starts = np.flatnonzero(np.r_[True, (g[1:] != g[:-1]) | (s[1:] != s[:-1])])
+    gp = np.add.reduceat(yo.astype(np.float64), starts)
+    gn = np.add.reduceat((~yo).astype(np.float64), starts)
+    tie_group = g[starts]
+    neg_before = np.cumsum(gn) - gn
+    first = np.flatnonzero(np.r_[True, tie_group[1:] != tie_group[:-1]])
+    neg_before -= np.repeat(neg_before[first], np.diff(np.r_[first, len(starts)]))
+    return np.bincount(tie_group, weights=gp * (neg_before + 0.5 * gn), minlength=n_groups), pairs
+
+
+def within_metric(fold_u: list[np.ndarray], fold_pairs: list[np.ndarray], mults: list[np.ndarray]
+                  ) -> tuple[float, np.ndarray]:
+    """Mean over folds of sum(U) / sum(pairs), and its bootstrap vector. A
+    spectrum drawn m times counts its own pairs m times (copies are not paired
+    with each other)."""
+    est = float(np.mean([u.sum() / t.sum() for u, t in zip(fold_u, fold_pairs, strict=True)]))
+    boot = np.mean([(M @ u) / (M @ t) for u, t, M in zip(fold_u, fold_pairs, mults, strict=True)], axis=0)
+    return est, boot
+
+
+def _spectrum_codes(ids: np.ndarray, cols: np.ndarray) -> np.ndarray:
+    """Codes of the spectrum ids that agree with the bootstrap columns; raises
+    unless spectrum_id and the fold's spectra correspond one to one."""
+    pairs = np.unique(np.column_stack([np.unique(ids, return_inverse=True)[1], cols]), axis=0)
+    if len(np.unique(pairs[:, 0])) != len(pairs) or len(np.unique(pairs[:, 1])) != len(pairs):
+        raise RuntimeError("spectrum_id does not match the folds' spectra one to one")
+    return cols
+
+
+def saved_fold_scores(root: Path, layer: int, attribute: str, probes, cfg, fp_input: str, fp_layer: str,
+                      fold_values: dict[str, list[float]]) -> dict[str, list[np.ndarray]]:
+    """Test scores per probe and fold (primary config) from the saved units,
+    checked against the fold metrics the run reported."""
+    udir = out_dir(root) / UNITS_SUBDIR
+    grouping, tol = PRIMARY_CONFIG
+    out = {}
+    for p in probes:
+        scope, fp = ("input", fp_input) if p == "input_only" else (f"L{layer}", fp_layer)
+        out[p] = []
+        for i, (_tr, te) in enumerate(cfg["folds"]):
+            path = udir / _unit_name(scope, attribute, grouping, tol, "real", i)
+            got = load_unit(path, fp)
+            if got is None:
+                raise FileNotFoundError(f"missing fold unit {path}; finish the probe run first")
+            sc = got[0][p]
+            if abs(fold_metric(TASK[attribute], cfg["y"][te], sc) - fold_values[p][i]) > 2e-6:
+                raise RuntimeError(f"{path}: {p} scores do not reproduce the reported fold metric")
+            out[p].append(sc)
+    return out
+
+
+def _primary_results(root: Path, layers) -> tuple[dict, dict, dict]:
+    """(probe_results rows by (attribute, layer, probe) for the primary config, bootstrap vectors,
+    fingerprints by layer plus "input")."""
+    rows, boot_store = load_probe_results(root, layers)
+    res = {(r["attribute"], r["layer"], r["probe"]): r for r in rows
+           if (r["grouping"], r["tol_ppm"]) == PRIMARY_CONFIG}
+    parts = run_fingerprint_parts(root)
+    fps: dict = {"input": _fingerprint(parts)}
+    for L in layers:
+        parts[f"sae_L{L}"] = sha256_16(root / "sae" / f"layer_{L}" / "seed_0" / "checkpoint.pt")
+        fps[L] = _fingerprint(parts | {"layer": L})
+    return res, boot_store, fps
+
+
+def write_within(root: Path, layers=LAYERS) -> list[dict]:
+    """analysis --probe-within: within-spectrum AUROC per (attribute, pair rule, layer)."""
+    root = Path(root)
+    labels = load_labels(root, PRIMARY_TOL)
+    cfgs = prepare_configs({PRIMARY_TOL: labels}, WITHIN_ATTRIBUTES, (PRIMARY_CONFIG,))
+    res, _boots, fps = _primary_results(root, tuple(layers))
+    rows = []
+    for a in WITHIN_ATTRIBUTES:
+        cfg = cfgs[(a, *PRIMARY_CONFIG)]
+        mults = fold_multiplicities(cfg["spectra_per_fold"])
+        ids = labels["spectrum_id"].to_numpy()[cfg["tok"]]
+        series = labels["series"].to_numpy()[cfg["tok"]]
+        cols = [_spectrum_codes(ids[te], ts) for (_tr, te), ts in zip(cfg["folds"], cfg["tok_spec"], strict=True)]
+        for pair_rule in ("same_spectrum", "same_spectrum_and_series") if a == "ladder" else ("same_spectrum",):
+            for L in layers:
+                fv = {p: json.loads(res[(a, L, p)]["fold_values"]) for p in WITHIN_PROBES}
+                scores = saved_fold_scores(root, L, a, WITHIN_PROBES, cfg, fps["input"], fps[L], fv)
+                est, boot, fold_pairs, n_unknown = {}, {}, [], 0
+                for p in WITHIN_PROBES:
+                    fold_u, fold_pairs, n_unknown = [], [], 0
+                    for (_tr, te), col, sc in zip(cfg["folds"], cols, scores[p], strict=True):
+                        n = int(col.max()) + 1
+                        u, t = np.zeros(n), np.zeros(n)
+                        y = cfg["y"][te]
+                        if pair_rule == "same_spectrum":
+                            u, t = within_group_pairs(sc, y, col, n)
+                        else:
+                            n_unknown += int((series[te] == EXCLUDED).sum())
+                            for s in (0, 1):
+                                m = series[te] == s
+                                du, dt = within_group_pairs(sc[m], y[m], col[m], n)
+                                u, t = u + du, t + dt
+                        fold_u.append(u)
+                        fold_pairs.append(t)
+                    est[p], boot[p] = within_metric(fold_u, fold_pairs, mults)
+                row = {"attribute": a, "pairs": pair_rule, "layer": L,
+                       "n_spectra": int(sum(len(t) for t in fold_pairs)),
+                       "n_spectra_with_pairs": int(sum((t > 0).sum() for t in fold_pairs)),
+                       "n_pairs": int(sum(t.sum() for t in fold_pairs)),
+                       "n_peaks": len(cfg["y"]), "n_peaks_series_unknown": n_unknown}
+                for p in WITHIN_PROBES:
+                    lo, hi = ci(boot[p])
+                    row |= {p: est[p], f"{p}_ci_low": lo, f"{p}_ci_high": hi, f"{p}_pooled": res[(a, L, p)]["estimate"]}
+                for name, p1, p2 in (("raw_minus_input", "raw_dense", "input_only"),
+                                     ("sae16_minus_raw16", "sae_16", "raw_16"),
+                                     ("sae16_minus_input", "sae_16", "input_only")):
+                    lo, hi = ci(boot[p1] - boot[p2])
+                    row |= {name: est[p1] - est[p2], f"{name}_ci_low": lo, f"{name}_ci_high": hi}
+                holds = row["raw_minus_input_ci_low"] > WITHIN_MIN_GAIN
+                f, flo, fhi = math.nan, math.nan, math.nan
+                if holds:
+                    f = float(gain_recovered(est["sae_16"], est["raw_dense"], est["input_only"]))
+                    flo, fhi = ci(gain_recovered(boot["sae_16"], boot["raw_dense"], boot["input_only"]))
+                row |= {"peak_level_claim": holds, "f_I_16": f, "f_I_16_ci_low": flo, "f_I_16_ci_high": fhi}
+                rows.append(row)
+    both = {L: all(r["peak_level_claim"] for r in rows if r["attribute"] == "ladder" and r["layer"] == L)
+            for L in layers}
+    for r in rows:
+        r["ladder_claim_both_versions"] = both[r["layer"]] if r["attribute"] == "ladder" else ""
+    _write_csv_atomic(out_dir(root) / WITHIN_FILE, rows)
+    return rows
+
+
+# --- Index fault checks (Amendment 1; run under Amendment 2, reported as checks only) ----------------
+
+INDEX_CHECKS_FILE = "index_fault_checks.csv"
+INDEX_CHECKS = ("nonlinear_raw_dense", "context_tokens")
+PRECURSOR_COLUMNS = ("precursor_mz", "precursor_charge", "precursor_neutral_mass")
+
+
+def latent_rows(root: Path, labels, chunks) -> np.ndarray:
+    """Per labelled token, the chunk row of its spectrum's latent token
+    (position 0), checked against the extract metadata."""
+    from evaluate import ChunkStream
+    import torch
+    stream = ChunkStream(extract_dir=root / "extract", annotation_dir=root / "annotation", target_layer=LAYERS[0],
+                         sae=None, device="cpu", batch_size=ENCODE_BATCH, dtype=torch.float32,
+                         chunk_indices=list(chunks))
+    rows = labels["row"].to_numpy() - labels["position"].to_numpy()
+    chunk_col, spec = labels["chunk"].to_numpy(), labels["spectrum"].to_numpy()
+    for c, meta in zip(chunks, stream.iter_metadata(), strict=True):
+        m = chunk_col == c
+        r = rows[m]
+        if (r < 0).any() or (meta["token_to_position"].numpy()[r] != 0).any() \
+                or (meta["token_to_spectrum"].numpy()[r] != spec[m]).any():
+            raise RuntimeError(f"chunk {c}: latent rows do not match the extract metadata")
+    return rows
+
+
+def raw_rows(root: Path, layer: int, chunks, wanted: dict[int, np.ndarray]) -> dict[int, np.ndarray]:
+    """Raw bf16 bits of the wanted rows per chunk, one chunk at a time, no SAE."""
+    import torch
+    from evaluate import ChunkStream
+    stream = ChunkStream(extract_dir=root / "extract", annotation_dir=root / "annotation", target_layer=layer,
+                         sae=None, device="cpu", batch_size=ENCODE_BATCH, dtype=torch.float32,
+                         chunk_indices=list(chunks))
+    out = {}
+    for c, acts in zip(chunks, stream.iter_activations(), strict=True):
+        if acts.dtype != torch.bfloat16:
+            raise TypeError(f"expected stored bf16 activations, got {acts.dtype}")
+        out[c] = acts[torch.as_tensor(wanted[c], dtype=torch.long)].view(torch.int16).numpy().view(np.uint16).copy()
+        del acts
+    return out
+
+
+def run_index_checks(root: Path, layers=LAYERS, log=print, max_rss_gb: float | None = None) -> list[dict]:
+    """analysis --probe-index-checks: the two Amendment 1 fault checks for index,
+    primary config, the registered folds and bootstrap. Resumable per fold."""
+    import build_dictionary
+    root = Path(root)
+    t_start = time.perf_counter()
+    labels = load_labels(root, PRIMARY_TOL)
+    F_in = input_features(labels)
+    cfg = prepare_configs({PRIMARY_TOL: labels}, ("index",), (PRIMARY_CONFIG,))[("index", *PRIMARY_CONFIG)]
+    mults = fold_multiplicities(cfg["spectra_per_fold"])
+    res, boots, fps = _primary_results(root, tuple(layers))
+    tok, y = cfg["tok"], cfg["y"]
+    pop = labels.iloc[tok]
+    chunks = list(dict.fromkeys(pop["chunk"].to_numpy().tolist()))
+    lat = latent_rows(root, pop, chunks)
+    chunk_col, row_col = pop["chunk"].to_numpy(), pop["row"].to_numpy()
+    prec = F_in[tok][:, [INPUT_FEATURES.index(c) for c in PRECURSOR_COLUMNS]].astype(np.float32)
+    udir = out_dir(root) / UNITS_SUBDIR
+    fy = [y[te] for _tr, te in cfg["folds"]]
+    out, align = [], {}
+    for L in layers:
+        wanted = {c: np.concatenate([row_col[chunk_col == c], lat[chunk_col == c]]) for c in chunks}
+        got = raw_rows(root, L, chunks, wanted)
+        peak = np.concatenate([got[c][:len(got[c]) // 2] for c in chunks])
+        latent = np.concatenate([got[c][len(got[c]) // 2:] for c in chunks])
+        del got
+        log(f"L{L}: {len(peak)} peak tokens read ({time.perf_counter() - t_start:.0f} s); "
+            + build_dictionary.memory_check(max_rss_gb))
+        # the tokens are the registered ones: refitting fold 0 of the registered raw dense probe
+        # must give the scores saved by the main run
+        fv = {"raw_dense": json.loads(res[("index", L, "raw_dense")]["fold_values"])}
+        saved = saved_fold_scores(root, L, "index", ("raw_dense",), cfg, fps["input"], fps[L], fv)["raw_dense"][0]
+        tr, te = cfg["folds"][0]
+        again, _ = _fit_linear("ordinal", bf16_bits_to_f32(peak[tr]), y[tr], bf16_bits_to_f32(peak[te]))
+        align[L] = float(np.max(np.abs(again - saved)))
+        if align[L] > 1e-2:
+            raise RuntimeError(f"L{L}: raw dense fold 0 does not reproduce the saved scores (max |d| {align[L]:.3g})")
+        for name in INDEX_CHECKS:
+            fp = _fingerprint({"base": fps[L], "check": name, "precursor": list(PRECURSOR_COLUMNS)})
+            scores = []
+            for i, (tr, te) in enumerate(cfg["folds"]):
+                def compute(tr=tr, te=te, name=name):
+                    Xtr, Xte = bf16_bits_to_f32(peak[tr]), bf16_bits_to_f32(peak[te])
+                    if name == "nonlinear_raw_dense":
+                        return {"score": _fit_input_only("ordinal", Xtr, y[tr], Xte)}, {}
+                    Xtr = np.hstack([Xtr, bf16_bits_to_f32(latent[tr]), prec[tr]])
+                    Xte = np.hstack([Xte, bf16_bits_to_f32(latent[te]), prec[te]])
+                    return {"score": _fit_linear("ordinal", Xtr, y[tr], Xte)[0]}, {"n_inputs": Xtr.shape[1]}
+                arrays, _ = unit(udir / f"check_index_L{L}_{name}_f{i}.npz", fp, compute)
+                scores.append(arrays["score"])
+                log(f"L{L} {name} fold {i} ({time.perf_counter() - t_start:.0f} s); "
+                    + build_dictionary.memory_check(max_rss_gb))
+            vals = [fold_metric("ordinal", yy, s) for yy, s in zip(fy, scores, strict=True)]
+            boot = bootstrap_metric("ordinal", scores, fy, cfg["tok_spec"], mults)
+            key = ("index", L, *PRIMARY_CONFIG)
+            est, bI, bR = float(np.mean(vals)), boots[key + ("input_only",)], boots[key + ("raw_dense",)]
+            lo, hi = ci(boot)
+            dlo, dhi = ci(boot - bI)
+            rlo, rhi = ci(boot - bR)
+            m_i, m_r = res[("index", L, "input_only")]["estimate"], res[("index", L, "raw_dense")]["estimate"]
+            out.append({"attribute": "index", "layer": L, "check": name, "metric": "spearman", "estimate": est,
+                        "ci_low": lo, "ci_high": hi, "fold_values": json.dumps([round(v, 6) for v in vals]),
+                        "input_only": m_i, "check_minus_input": est - m_i, "check_minus_input_ci_low": dlo,
+                        "check_minus_input_ci_high": dhi, "delta": DELTA["ordinal"],
+                        "check_vs_input": raw_vs_input(dlo, dhi, DELTA["ordinal"]), "raw_dense": m_r,
+                        "check_minus_raw_dense": est - m_r, "check_minus_raw_dense_ci_low": rlo,
+                        "check_minus_raw_dense_ci_high": rhi, "n_population": len(y),
+                        "n_spectra": int(sum(len(s) for s in cfg["spectra_per_fold"])),
+                        "raw_dense_refit_max_abs_diff": align[L]})
+    _write_csv_atomic(out_dir(root) / INDEX_CHECKS_FILE, out)
+    log(f"done ({time.perf_counter() - t_start:.0f} s); " + build_dictionary.memory_check(max_rss_gb))
+    return out
+
+
 def _dictionary_context(root: Path, layer: int) -> dict[int, dict]:
     import pandas as pd
     path = root / "dictionary" / f"layer_{layer}.parquet"

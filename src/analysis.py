@@ -1650,6 +1650,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--probe-outcomes", action="store_true",
                         help="V1-8 Amendment 1: R vs input-only, f_I and the a/b/c outcome per cell -> "
                              "analysis/v1_8/outcomes.csv (probe.write_outcomes; reads the finished --probe run)")
+    parser.add_argument("--probe-within", action="store_true",
+                        help="V1-8 Amendment 2: within-spectrum AUROC from the saved test scores -> "
+                             "analysis/v1_8/within_spectrum.csv (probe.write_within; no refits)")
+    parser.add_argument("--probe-index-checks", action="store_true",
+                        help="V1-8 Amendment 1 fault checks for index -> analysis/v1_8/index_fault_checks.csv "
+                             "(probe.run_index_checks; honours --max-rss-gb)")
     parser.add_argument("--pilot", action="store_true",
                         help="with --probe: layer 2, is_by, one fold of each probe, timed and extrapolated "
                              "-> analysis/v1_8/pilot.json")
@@ -1673,6 +1679,18 @@ def main(argv: list[str] | None = None) -> None:
         import probe
         out = probe.write_outcomes(args.root, layers=tuple(args.layers))
         print(f"{len(out)} rows -> {probe.out_dir(args.root) / probe.OUTCOMES_FILE}")
+        return
+
+    if args.probe_within:
+        import probe
+        out = probe.write_within(args.root, layers=tuple(args.layers))
+        print(f"{len(out)} rows -> {probe.out_dir(args.root) / probe.WITHIN_FILE}")
+        return
+
+    if args.probe_index_checks:
+        import probe
+        out = probe.run_index_checks(args.root, layers=tuple(args.layers), max_rss_gb=args.max_rss_gb)
+        print(f"{len(out)} rows -> {probe.out_dir(args.root) / probe.INDEX_CHECKS_FILE}")
         return
 
     if args.probe:

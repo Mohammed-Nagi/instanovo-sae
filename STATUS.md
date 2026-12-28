@@ -1941,6 +1941,46 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
       Open: the index fault checks (outcome (c) at every layer; one attempt
       each, per Amendment 1).
 
+      Amendment 2 (2026-12-28, post hoc: written after the main results were
+      read, committed before anything below was computed). The registered
+      results, categories and Amendment 1 outcomes do not change.
+      - Why. Input-only sees one peak and no other peaks, while an encoder
+        token attends to the whole spectrum. R − I could therefore reflect
+        spectrum quality (which spectra have many positives) rather than
+        which peaks are positive.
+      - Metric: within-spectrum AUROC. Only positive–negative pairs from the
+        same spectrum count, ties as one half. Pairs are pooled within each
+        test fold, W_f = Σ_s U_s / Σ_s P_s·N_s (U_s = the spectrum's
+        Mann–Whitney count, P_s and N_s its positives and negatives), and W
+        is the mean over the 5 folds. A spectrum with no positive or no
+        negative adds no pairs. Spectra weigh by their number of pairs.
+      - Grouping: `spectrum_id`, not `spectrum`, which repeats across chunks.
+      - CI: the registered paired bootstrap over spectra (2,000 resamples
+        within each test fold, the same multiplicities as the main run, so
+        paired across probes). A spectrum drawn m times counts its own pairs
+        m times; copies are not paired with each other.
+      - Scope: R (raw dense), I (input-only), SAE-16 and raw-16; ladder,
+        series, is_by and charge; layers 2/4/6/8; spectrum grouping, 20 ppm.
+        Spectra and pairs used are reported. Computed from the test scores in
+        the saved units. No refits: the probes were trained on the pooled
+        objective, not on within-spectrum pairs.
+      - Rule: the claim that the encoder adds peak-level information holds
+        for a cell only if the 95% CI lower bound of within-spectrum R − I is
+        above 0.02. Otherwise the claim is dropped for that cell.
+      - Ladder only, same rule: repeated with pairs that also share the same
+        series (both b or both y), because 93% of y peaks but 84% of b peaks
+        are ladder members. The claim that the encoder represents ladder
+        structure needs both versions to pass, per layer.
+      - Reported beside the rule, with no claim attached: within-spectrum
+        SAE-16 − raw-16, SAE-16 − I, and f_I from the within-spectrum values.
+        f_I is defined only where the rule above holds.
+      - Index is excluded from the paper's claims whatever the fault checks
+        show, since input-only already reaches ρ 0.965. Both Amendment 1
+        fault checks are then run at all four layers, one attempt each, as
+        specified there, and reported as checks only.
+      - Reporting: SAE-16 − raw-16 is shown beside f_I wherever f_I is
+        reported.
+
 ## v1.1
 
 - [ ] **V1.1-1 Global importance** — AtP over ~500 local spectra for all
@@ -2697,3 +2737,4 @@ spectra with the bare sequence and diff).
 - 2026-12-17 — V1-8 full run, memory. The guard (`--max-rss-gb 4.5`) stopped the run at 10:09, after 0.82 h. The check followed L2 is_by spectrum 10 ppm, which was already saved. RSS was 6.76 GB at the check; the peak was 8.10 GB, reached during L2 is_by spectrum 20 ppm (pilot: 3.69 GB). Right after that peak the guard read 0.51 GB: it samples the working set at step boundaries, and Windows trims the working set under pressure. Resumed once with the same command at 10:41; the finished units loaded (0 s each). Policy from here: one resume; a second stop at the same step is reported, not resumed; the limit is not raised.
 - 2026-12-17 — V1-8 Amendment 1, decision rules, committed during the run before any full-run result was read: the outcome ladder (a)/(b)/(c), f_I, fault checks after a null, limitations. The categories are unchanged.
 - 2026-12-17 — V1-8 full run finished at 19:08, after 9 memory-guard stops and resumes (10 segments, 4.35 h, process peak 9.24 GB). No cell is legible: 19/20 "not legible" at k = 16, charge L6 "undetermined". Amendment 1 outcomes: ladder L2 b, L4 a, L6 b, L8 b; series and charge reach (a) at deeper layers; is_by (b) throughout; index (c) throughout, fault checks pending. The shuffle-null alarm comes from the null's design (input-only nulls are as high), not from leakage. `analysis --probe-outcomes` added. 292 tests pass.
+- 2026-12-28 — V1-8 Amendment 2 (post hoc, committed before computing): within-spectrum AUROC for ladder, series, is_by and charge, with a same-series version for ladder, and the rule for the peak-level claim. Index excluded from the paper's claims whatever the fault checks show. The registered results are unchanged.

@@ -122,7 +122,7 @@ UNBLINDED_PROVENANCE = "written with access to annotation labels and the true pe
 BLINDED_PROVENANCE = "blinded: annotation labels and the true peptide withheld from the prompt"
 UNTESTED = "untested"
 # Phase 8 (like Phase 7) teacher-forced the dataset's bare `sequence`, so for a
-# modified peptide the delta-CE targets are the unmodified residues (STATUS
+# modified peptide the delta-CE targets are the unmodified residues (RECORD.md,
 # Finding 5). Measured on the local part of Phase 8's 5,000 spectra: 208 of
 # the 2,048 in chunks 0-1 carry a modification (132/1,024 and 76/1,024).
 PHASE8_TARGET_CAVEAT = "targets ignore modifications for ~10% of spectra (Finding 5)"
@@ -879,7 +879,7 @@ def build_examples(root: Path, layers: list[int], features_path: Path, seed: int
     return {"referenced": n_ref, "fit": {L: int(v["fve"].size) for L, v in fit_by_layer.items()}}
 
 
-# Merged corpus order (STATUS V1-2 log, 2026-11-21): train, validation, test; spectrum_id = row.
+# Merged corpus order (RECORD.md log, V1-2, 2026-11-21): train, validation, test; spectrum_id = row.
 HF_SPLITS = (("train", 499_402), ("validation", 28_572), ("test", 111_312))
 
 

@@ -1,9 +1,11 @@
 """analysis.py -- post-hoc analysis over the released evaluate.py reports.
 
-Everything here reads each layer's ``report.json`` (Phase 8 results) and, with
-``--descriptions``, the interpret.py description runs. Those modes need neither
-torch nor the activation chunks, so they run on any machine; only
-``--deamidation-precursor`` and ``--label-audit`` (below) read the extract
+The default mode reads each layer's ``report.json`` (Phase 8 results);
+``--descriptions`` reads the interpret.py description runs,
+``--reliable-associations`` the dictionaries and ``--activation-screen`` the
+V1-5 ablation files. These need neither torch nor the activation chunks.
+``--deamidation-precursor``, ``--label-audit``, ``--demo-set``,
+``--probe-labels``, ``--probe`` and ``--probe-index-checks`` read the extract
 chunks (torch, imported lazily).
 
 Hub inventory
@@ -48,9 +50,8 @@ Blinded vs unblinded descriptions (``--descriptions BLIND UNBLINDED``)
     whether the donor description came from a feature in the same stratum.
 
 Deamidation vs 13C at the precursor (``--deamidation-precursor``, Finding 8(d))
-    The one mode that reads the local extract chunks (labels only, so it needs
-    torch; imported lazily). For each label carrying a deamidation: its
-    precursor ppm at isotope offsets 0 and 1, and the offset-1 ppm of the same
+    Reads the local extract chunks (labels only; needs torch, imported
+    lazily). For each label carrying a deamidation: its precursor ppm at isotope offsets 0 and 1, and the offset-1 ppm of the same
     peptide with one deamidation removed (the 13C-misassignment explanation).
     Centre = median offset-0 ppm of labels with no modification; D = |deamidated
     - centre| - |13C-of-amidated - centre|; each explanation "fits" within 3
@@ -86,7 +87,7 @@ Reliable-association list (``--reliable-associations``, V1-3b / Finding 10)
     how many reach 0.1 and 0.3).
 
 V1-5 demo set (``--demo-set``) and activation screen (``--activation-screen``)
-    ``--demo-set`` applies the registered rule D1 (STATUS V1-5): V1-4c cases
+    ``--demo-set`` applies the registered rule D1 (RECORD.md, V1-5): V1-4c cases
     H7/H1/H5 with labels, the top 3 correct V1-4a rows in chunks 520/572 by beam
     log p, and per layer the spectrum where the feature with the highest
     reliable F1dom fires hardest on a peak (beam completion checked with
@@ -97,6 +98,11 @@ V1-5 demo set (``--demo-set``) and activation screen (``--activation-screen``)
     registered statistics (a)-(c) per layer with bootstrap CIs over spectra,
     plus V1-4c's exploratory numbers recomputed; writes
     ``analysis/v1_5/screen/activation_screen.json`` and ``activation_screen_peaks.csv``.
+
+V1-8 probing (``--probe-labels``, ``--probe``, ``--probe-outcomes``,
+``--probe-within``, ``--probe-index-checks``)
+    Command-line entry points only; the code and its documentation are in
+    ``probe.py``. All write to ``analysis/v1_8/``.
 
 Usage (from the repo root)::
 
@@ -109,6 +115,11 @@ Usage (from the repo root)::
     PYTHONPATH=src uv run python -m analysis --root sae_pipeline_outputs --deamidation-precursor
     PYTHONPATH=src uv run python -m analysis --root sae_pipeline_outputs --label-audit
     PYTHONPATH=src uv run python -m analysis --root sae_pipeline_outputs --reliable-associations
+    PYTHONPATH=src uv run python -m analysis --probe-labels
+    PYTHONPATH=src uv run python -m analysis --probe [--pilot] [--max-rss-gb 4.5]
+    PYTHONPATH=src uv run python -m analysis --probe-outcomes
+    PYTHONPATH=src uv run python -m analysis --probe-within
+    PYTHONPATH=src uv run python -m analysis --probe-index-checks [--max-rss-gb 4.5]
 
 Outputs under ``<root>/analysis/``: ``hubs.csv`` (a ranked list, no flag) and
 ``f1dom_selectivity.csv``; with ``--descriptions``, only

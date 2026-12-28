@@ -765,7 +765,7 @@ def run_spectrum_utils(
             max_ion_charge=max_ion_charge,               # None = spectrum_utils default (pipeline)
             # Passed as given, as before V1-8: spectrum_utils adds {None: 0} to a
             # dict it receives, so the default NEUTRAL_LOSSES gains that key
-            # after the first call (pre-existing; recorded in STATUS).
+            # after the first call (pre-existing; recorded in RECORD.md).
             neutral_losses=neutral_losses,
         )
     except Exception as exc:
@@ -1505,7 +1505,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--output-dir", type=Path, required=True)
     p.add_argument("--ion-types", default="byIp",
                    help="spectrum_utils ion_types string (b, y, immonium I, precursor p). "
-                        "Internal fragments (ion type 'm') are added when --enable-internal.")
+                        "Internal fragments (ion type 'm') are added unless --no-internal.")
     p.add_argument("--no-internal", action="store_true",
                    help="Disable internal fragment annotation.")
     p.add_argument("--fragment-tol", type=float, default=20.0,

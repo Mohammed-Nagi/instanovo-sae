@@ -51,6 +51,11 @@ CLI (from the repo root)::
         --parquet <HF test parquet> --n 200 --seed 0
     PYTHONPATH=src uv run python -m inspector.runtime audit-cases \\
         --parquet <HF test parquet> --n 200 --seed 0    # V1-4c part A, no ablation
+    PYTHONPATH=src uv run python -m inspector.runtime audit-checks \\
+        --parquet <HF test parquet> --isotope-rows 109208 ...   # V1-4c descriptive checks
+    PYTHONPATH=src uv run python -m inspector.runtime audit-notation \\
+        --parquet <HF test parquet>                     # Finding 8(b)
+    PYTHONPATH=src uv run python -m inspector.runtime audit-evidence-by   # V1-4c amendment 1
     PYTHONPATH=src uv run python -m inspector.runtime audit-part-b \\
         --parquet <HF test parquet>                     # V1-4c part B, the registered tests
 
@@ -2241,7 +2246,7 @@ def _part_b_case(inspector: Inspector, parquet_path: Path, out: Path, h: dict, c
 
 
 def audit_part_b(inspector: Inspector, parquet_path: Path, out_dir: Path) -> dict:
-    """V1-4c part B: the pre-registered tests, run as registered (STATUS, V1-4c
+    """V1-4c part B: the pre-registered tests, run as registered (RECORD.md, V1-4c
     part B protocol, Amendments 1 and 2). Stops if hypotheses.json is not the
     registered file, a fresh explain() does not reproduce a saved prediction,
     or a recomputed control pool differs from descriptive_checks.json."""
@@ -2436,7 +2441,7 @@ def _cmd_audit_cases(args, inspector: Inspector) -> int:
 
 # --- V1-5: demo explanations, screen sample, exhaustive local ablation ------------------
 #
-# Registered in STATUS (V1-5 pre-registration): the demo set comes from
+# Registered in RECORD.md (V1-5 pre-registration): the demo set comes from
 # `analysis --demo-set`; the screen sample is the longest prefix of a seeded
 # random order of the 2,048 local test rows whose predicted exhaustive-ablation
 # cost fits the budget under a frozen cost model; screen-ablate runs every
@@ -2667,7 +2672,7 @@ def demo_explain(inspector: Inspector, parquet_path: Path, v15_dir: Path,
             meta = stored_cache[chunk]
             if meta["spectrum_ids"][s] != str(HF_TEST_OFFSET + row):
                 raise RuntimeError(f"row {row}: chunk {chunk} index {s} holds spectrum {meta['spectrum_ids'][s]}")
-            # V1-5 deviation (STATUS): m/z exact, intensities within 1e-6 relative
+            # V1-5 deviation (RECORD.md): m/z exact, intensities within 1e-6 relative
             # (float32 rounding; row 58193 differs by up to 5.96e-08 absolute).
             stored_int = meta["intensity_arrays"][s]
             if not torch.equal(fwd.peaks_mz, meta["mz_arrays"][s]):

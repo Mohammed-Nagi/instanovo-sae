@@ -1,9 +1,9 @@
-"""probe.py — V1-8 representational probing (pre-registered in STATUS.md, V1-8).
+"""probe.py — V1-8 representational probing (pre-registered in RECORD.md, V1-8).
 
 Do the SAEs represent b/y fragment structure legibly: do a few SAE features
 decode an attribute almost as well as the full raw encoder activation?
 
-Two stages, run through `python -m analysis`:
+Two stages and three follow-ups on the finished run, through `python -m analysis`:
   --probe-labels  b/y-only ground truth per peak token at 20 and 10 ppm
                   (spectrum_utils, losses off, explicit max_ion_charge), the
                   ladder, an independent pyteomics cross-check, decoy chance
@@ -14,9 +14,15 @@ Two stages, run through `python -m analysis`:
                   pre-registered "legible" categories -> analysis/v1_8/
                   (--pilot: layer 2, is_by, one fold of each probe, timed and
                   extrapolated; writes pilot.json only)
+  --probe-outcomes      Amendment 1: raw vs input-only, f_I and the a/b/c outcome
+                        per cell, from the saved units -> outcomes.csv
+  --probe-within        Amendment 2: within-spectrum AUROC from the saved test
+                        scores, no refits -> within_spectrum.csv
+  --probe-index-checks  the Amendment 1 fault checks for index
+                        -> index_fault_checks.csv
 
 Every constant below is fixed by the pre-registration; changing one is a
-deviation, logged in STATUS.md. The pipeline is read through evaluate.ChunkStream,
+deviation, logged in RECORD.md. The pipeline is read through evaluate.ChunkStream,
 train.load_sae_from_checkpoint, annotate and instanovo_io only. Torch, sklearn,
 pyteomics and pandas are imported inside the functions that need them.
 """
@@ -33,7 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
-# --- Pre-registered settings (STATUS.md, V1-8) --------------------------------------
+# --- Pre-registered settings (RECORD.md, V1-8) --------------------------------------
 
 PROBE_CHUNKS = (0, 52, 104, 156, 208, 260, 312, 364, 416, 468, 520, 572)
 PER_CHUNK = 200
@@ -1256,7 +1262,7 @@ def legibility_rows(results_rows, boot_store, layers, attributes=ATTRIBUTES, con
 
 
 # --- Amendment 1 (2026-12-17): reading the results ---------------------------------------------
-# Registered before any full-run result was read (STATUS, V1-8, Amendment 1). Reported only: the
+# Registered before any full-run result was read (RECORD.md, V1-8, Amendment 1). Reported only: the
 # categories above are unchanged. R = raw dense, I = input-only, S = SAE-k.
 
 OUTCOMES_FILE = "outcomes.csv"
@@ -1374,7 +1380,7 @@ def write_outcomes(root: Path, layers=LAYERS) -> list[dict]:
 
 
 # --- Amendment 2 (2026-12-28, post hoc): within-spectrum AUROC -------------------------------------
-# Committed before anything here was computed (STATUS, V1-8, Amendment 2). Input-only sees no other
+# Committed before anything here was computed (RECORD.md, V1-8, Amendment 2). Input-only sees no other
 # peaks, while an encoder token attends to the whole spectrum, so pooled R - I can reflect spectrum
 # quality. Here only positive-negative pairs of the same spectrum count. The test scores come from
 # the saved units; nothing is refitted.

@@ -13,10 +13,16 @@ predicted residue (or of a given target peptide) changes when a feature is
 removed by exact, error-preserving ablation. Scope is the encoder; the tool explains what the
 encoder extracted, not how the decoder chose each residue, and the UI says so.
 
-The paper is on hold. Work proceeds in versions: **v1 is a small, solid,
-working tool**; rigour and features expand afterwards. The task list, findings
-and status live in `STATUS.md` (repo root) — read it at the start of every
-session and update it at the end.
+The project is being consolidated before the paper is written: no new
+experiments. Work proceeds in versions: **v1 is a small, solid, working tool**;
+rigour and features expand afterwards.
+
+- `STATUS.md` holds the current state: provisional paper claims, open tasks and
+  the backlog. Read it at the start of every session and update it at the end.
+- `RECORD.md` holds the full history: task specs, pre-registrations, amendments,
+  results, findings and the log. Read it only when you need the history. Never
+  edit its text: correct it with a dated note, and add a line to its Log at the
+  end of every session.
 
 ## Repo layout
 
@@ -25,19 +31,22 @@ src/                       one source root (run with PYTHONPATH=src)
 ├── instanovo_io.py        the only boundary against the InstaNovo API
 ├── extract.py, annotate.py, train.py, evaluate.py, interpret.py   research pipeline
 ├── schema.py              on-disk schema versions
-├── analysis.py            post-hoc analysis over eval outputs           (v1, new)
-├── build_dictionary.py    builds the feature dictionary                  (v1, new)
+├── analysis.py            post-hoc analyses: hubs, descriptions, label audit, demo set,
+│                          activation screen; CLI for probe.py
+├── build_dictionary.py    builds the feature dictionary and its examples
 ├── probe.py               V1-8 representational probing (labels, probes, outcomes)
 ├── detached.py            runs a long command without a console window, logs exit code
-└── inspector/             the tool                                       (v1, new)
-    ├── runtime.py         explain(spectrum) (V1-4a), exact ablation (V1-4b)
+└── inspector/             the tool
+    ├── runtime.py         explain(spectrum) (V1-4a), exact ablation (V1-4b), and the
+    │                      V1-4c audit and V1-5 screen commands
     ├── dictionary.py      loads the feature dictionary; per-feature summaries
-    └── app.py             dashboard                                      (V1-6, not yet)
+    └── app.py             dashboard (V1-6, not yet written)
 tests/                     pytest
 paper_artifacts/           released report.json per layer, description CSVs (unblinded,
                            Finding 1) (read-only)
 run_pipeline.sh            pipeline orchestration
-STATUS.md                  task list, findings, backlog, log
+STATUS.md                  current state: claims, open tasks, backlog
+RECORD.md                  full history: specs, results, findings, log
 docs/                      paper material (gitignored, local only)
 ```
 
@@ -48,10 +57,12 @@ One combined root, `sae_pipeline_outputs/`; InstaNovo checkpoint at
 
 ```
 sae_pipeline_outputs/
+├── combined_ninespecies.parquet   the pipeline's input, 639,286 merged spectra (1.17 GB)
 ├── extract/       manifest.json is a consolidated 13-chunk manifest (n_chunks=13,
 │                  the chunks on disk, 8.2 GB); the annotation manifest lists 625.
 │                  ChunkStream joins a consolidated manifest by chunk id.
-│                  meta, acts_L2, acts_L4: 13 chunks; acts_L6, acts_L8: 12
+│                  meta, acts_L2, acts_L4: 13 chunks; acts_L6, acts_L8: 12.
+│                  manifest_run{1,3,4}.json: the original per-run manifests
 ├── annotation/    labels/ for the same 13 chunks
 ├── sae/layer_{2,4,6,8}/seed_0/
 │   ├── checkpoint.pt
@@ -61,14 +72,19 @@ sae_pipeline_outputs/
 │                                      (comparison only); L8 runs incomplete
 ├── interpret/layer_{L}/archive/      superseded runs (unblinded_v1), provenance only;
 │                                      nothing reads it (schema.check_run_tag)
-├── analysis/                          outputs of analysis.py
+├── interpret/_superseded_head_sample/ earlier descriptions, not used; nothing reads it
+├── analysis/                          outputs of analysis.py and inspector.runtime
+│   ├── *.csv, *.json                  hubs, f1dom_selectivity, description_blinding,
+│   │                                  description_shuffled_null, reliable_associations
+│   ├── label_audit/                   Findings 8(d) and 9; concept_reliability.csv
+│   ├── v1_4c/                         audit case study: candidates, hypotheses, part B
 │   ├── v1_5/                          demo set, explanations, screen sample,
 │   │                                  screen/ablation/row_{r}_L{L}.parquet, screen results
 │   └── v1_8/                          probing: sample, labels_{20,10}ppm, chance, crosscheck,
 │                                      probe_results, legibility, outcomes, within_spectrum,
 │                                      index_fault_checks, selected_features,
 │                                      summary; units/ (resumable run, ~200 MB); pilot_rerun/
-├── logs/                              pipeline run logs
+├── logs/                              pipeline run logs (cited by Finding 7), V1-8 logs
 └── dictionary/
     ├── layer_{L}.parquet              the contract between pipeline and tool
     ├── examples/                      layer_{L}.parquet (top-20 spectra per demo feature),
@@ -92,8 +108,8 @@ Anything needing the full corpus (Phase 4, full Phase 8) waits for the cluster.
 - Machine: 15.4 GB RAM (often a few GB free), 6 cores, no usable GPU. Load one
   chunk at a time; never materialise a full [n_tokens, 12288] matrix.
 - Work on `main`, one commit per finished task. `docs/` is gitignored and stays
-  local. `CLAUDE.md` and `STATUS.md` are committed and the repo is public: never
-  write keys, tokens, personal paths or private notes into them.
+  local. `CLAUDE.md`, `STATUS.md` and `RECORD.md` are committed and the repo is
+  public: never write keys, tokens, personal paths or private notes into them.
 - Causal effects are reported as effect sizes with their provenance (exact
   ablation vs an estimate such as attribution patching; scope local / global /
   joint; the teacher-forced target; SAE-patched vs error-preserving; n spectra;

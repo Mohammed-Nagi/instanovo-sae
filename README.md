@@ -7,31 +7,31 @@ theory rather than a reference database, so we can ask which learned features co
 chemical events, correlationally and causally, and what the model attends to that the theory
 cannot label.
 
-Code for the paper of the same name. All results below are reproducible from a public model
-checkpoint and the public nine-species benchmark.
+This repository holds the research pipeline and the start of an inspection tool built on it
+(`src/inspector/`). The model checkpoint and the nine-species benchmark behind the results below are
+public. Current state and open work: `STATUS.md`. Full history, including every known problem:
+`RECORD.md`.
 
 ## Results in this repository
 
 | Path | Contents |
 |---|---|
 | `paper_artifacts/eval_reports/layer_{2,4,6,8}.json` | Every evaluation phase per layer, including causal ablation |
-| `paper_artifacts/feature_descriptions/layer_{2,4,6,8}.csv` | LLM feature descriptions with held-out prediction scores |
+| `paper_artifacts/feature_descriptions/layer_{2,4,6,8}.csv` | LLM feature descriptions with held-out prediction scores. **Written with annotation labels and the true peptide in the prompt**; see the correction in that folder's README |
 
 Headline numbers, all from the runs these files record:
 
 - **Reconstruction.** FVE 0.985 / 0.970 / 0.944 / 0.920 at layers 2 / 4 / 6 / 8, with over
-  99.5% of sequencing loss preserved when the reconstruction is substituted into the forward pass.
-- **Features beyond the vocabulary.** Only 38% of peaks match a theoretical fragment. Features
-  responding to the rest are described *better* than the strongest concept-associated features at
-  every depth: median held-out prediction *r* = 0.806 / 0.785 / 0.815 / 0.799 against
-  0.648 / 0.569 / 0.646 / 0.616.
-- **Depth organisation.** Mean peak layer per concept family runs monotonically from 2.0
-  (peptide length, intensity) to 8.0 (fragment charge, cleavage specificity).
+  99.5% of sequencing loss preserved when the reconstruction is substituted into the forward pass. The loss was computed against the unmodified
+  peptide sequence, which is the wrong target for modified spectra (10% of the evaluation spectra
+  available locally).
+- **Most peaks are unlabelled.** The annotator matches 38% of peaks to a theoretical fragment. That
+  share includes chance matches and two labelling bugs (`RECORD.md`, Finding 9), which also affect
+  every concept-level number in the reports.
 - **Association is not use.** Spearman correlation, across concepts, between a concept's best
   `F1dom` among its single-ablated detectors and the selectivity of its group ablation is
   +0.23 / -0.15 / -0.05 / +0.17 across the four depths (n = 35 concepts per layer, 15 dropped for
-  undefined selectivity; p >= 0.18 at every depth; `python -m analysis` reproduces it). Only the
-  structural positive control is causally significant at all of them.
+  undefined selectivity; p >= 0.18 at every depth; `python -m analysis` reproduces it).
 
 ## Layout
 
@@ -45,16 +45,25 @@ Headline numbers, all from the runs these files record:
 | `src/evaluate.py` | Eight-phase evaluation suite |
 | `src/interpret.py` | LLM feature description, scored by held-out activation prediction |
 | `src/schema.py` | On-disk schema versions shared across the pipeline |
+| `src/analysis.py` | Post-hoc analyses: hub features, description blinding, label audit, activation screen |
+| `src/build_dictionary.py` | The feature dictionary: one parquet per layer, plus feature examples |
+| `src/probe.py` | Probes for b/y fragment structure, run through `python -m analysis` |
+| `src/inspector/` | The inspection tool: runtime and dictionary loader |
+| `src/detached.py` | Runs a long command in the background and logs its exit code |
+| `tests/` | pytest suite |
+| `STATUS.md`, `RECORD.md`, `CLAUDE.md` | Current state, full history, working rules |
 
-Four sequential stages — extract, annotate, train, evaluate — plus `interpret.py` afterwards.
-Every step is idempotent and skips when its output exists, so the pipeline is safe to interrupt.
+The pipeline has four sequential stages — extract, annotate, train, evaluate — plus `interpret.py`
+afterwards. The analyses, the dictionary and the inspector read what it wrote.
+Every step is idempotent and skips when its output exists, so the pipeline is safe to interrupt
+(but see the known problem under **Running**).
 Extraction and annotation are the expensive one-off stages and are reused across every layer,
 seed and SAE width.
 
 Each stage records a schema version in what it writes and each consumer rejects an unexpected
 one, which turns a stale-artefact mistake into an error rather than silently wrong numbers.
 
-InstaNovo is a PyPI dependency, not vendored. Only four upstream symbols are used, all through
+InstaNovo is a PyPI dependency, not vendored. Only eight upstream symbols are used, all through
 `instanovo_io.py`.
 
 ## Setup
@@ -68,12 +77,19 @@ PYTHONPATH=src uv run python -c "import instanovo_io, extract, annotate, train, 
 ```
 
 `MODEL_PATH` takes a local `.ckpt` or a pretrained id that InstaNovo resolves and caches
-(`instanovo-v1.1.0` is what we used). Copy `.env.example` to `.env` for `OPENAI_API_KEY`, needed
+(`instanovo-v1.1.0` is what we used). It defaults to `checkpoints/instanovo_v1.1.0.ckpt`, which the
+inspector also reads. Copy `.env.example` to `.env`, both at the repo root, for `OPENAI_API_KEY`, needed
 only by `interpret.py`. `.env` is gitignored and must never be committed.
 
 ## Running
 
 `run_pipeline.sh` is bash; on Windows use Git Bash or WSL.
+
+**Known problem.** The script still looks for `schema.py` in the repo root, but it is now in `src/`.
+Until that is fixed, resuming over an existing annotation and the smoke run's final check are
+expected to fail with `No module named 'schema'`. Setting `PYTHONPATH=src` on the call should avoid
+it, but this is untested. The interpretation step (`RUN_INTERPRET=1`) fails because it does not pass
+the required `--run-tag`; call `interpret.py` directly, as below.
 
 ```bash
 SMOKE_TEST=1 MODEL_PATH=instanovo-v1.1.0 ./run_pipeline.sh   # end to end, a few thousand spectra
@@ -92,7 +108,7 @@ OUTPUT_ROOT=/mnt/ssd/sae   # where artefacts land
 KEEP_CHUNKS=0              # delete activations afterwards (KEEP_CHUNK_SAMPLE retains N/layer)
 FORCE_EXTRACT=1            # re-extract even if the manifest looks complete
 RUN_PHASE_8=1              # causal ablation (off by default; see below)
-RUN_INTERPRET=1            # LLM description pass, needs INTERPRET_ENV_FILE or OPENAI_API_KEY
+RUN_INTERPRET=1            # LLM description pass; currently fails, see above
 DEVICE=cpu                 # override the auto-detected device
 ```
 
@@ -165,6 +181,17 @@ Expect `unlabelled` to come back empty. With 12,288 features against 50 concepts
 fires appreciably picks up some significant association, leaving that pool to the near-dead tail.
 That is a property of the layer, not a misconfiguration.
 
+## Inspector
+
+`src/inspector/` explains what the encoder extracted from one spectrum: InstaNovo's prediction, the
+SAE features active on each peak at layers 2, 4, 6 and 8, what the dictionary knows about them, and
+how the log-probability of each predicted residue changes when a feature is removed by exact,
+error-preserving ablation. It does not explain how the decoder chose each residue.
+
+The SAEs explain **InstaNovo v1.1.0** and no other version. The inspector needs that checkpoint, the
+SAE checkpoints and the feature dictionary, none of which is in this repository. The Python API is
+`inspector.runtime` (`explain`, `Inspector`); the dashboard is not written yet.
+
 ## Scale
 
 639,286 spectra, ~67.5M encoder tokens per layer. Extraction is ~104 GB per layer in bfloat16 and
@@ -186,17 +213,21 @@ $OUTPUT_ROOT/
 │   └── eval/     report.json, per_feature_stats.csv,
 │                 feature_label_associations.csv, top_activating_tokens.csv,
 │                 causal_ablation.csv, cross_layer_matches.csv
-└── interpret/layer_{L}/<run_tag>/   feature_descriptions.{csv,json}, run_config.json
+├── interpret/layer_{L}/<run_tag>/   feature_descriptions.{csv,json}, run_config.json
+├── interpret/layer_{L}/archive/     superseded runs, read by nothing
+├── dictionary/   layer_{L}.parquet, examples/, fit_reference.{json,csv}
+├── analysis/     outputs of analysis.py, probe.py and the inspector's audits
+└── logs/
 ```
 
 None of these is committed except the summaries listed under **Results** above; see `.gitignore`.
 
 `Dockerfile.aichor` and `manifest.yaml` describe the cluster job used for the reported runs. The
-PVC name in the manifest is redacted for review; substitute your own to use it.
+PVC name in the manifest is a placeholder; substitute your own to use it.
 
 ## Citation
 
-Withheld for anonymous review.
+Paper in preparation.
 
 Built on InstaNovo (Eloff et al., *Nature Machine Intelligence* 7:565–579, 2025), evaluated on the
 nine-species benchmark (Wen and Noble, *Scientific Data* 11, 2024). The interpretation step follows

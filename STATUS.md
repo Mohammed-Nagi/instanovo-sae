@@ -65,7 +65,8 @@ predicted residue. Specs and results for every task are in `RECORD.md`.
 Open, in the order set before the consolidation:
 - [ ] **V1-6** Dashboard, `src/inspector/app.py`
 - [ ] **V1-2c** Layer 8 descriptions (~$3.84, when API credit is available)
-- [ ] **V1-7** README claims
+- [ ] **V1-7** README claims: stale and unsupported ones fixed 2026-12-28; the
+      headline results wait for the paper, the inspector section for V1-6
 
 Later (v1.1): **V1.1-1** global importance, **V1.1-2** descriptions at scale,
 **V1.1-3** error-detection test (pre-specified).
@@ -119,7 +120,6 @@ Pipeline:
 - `extract._to_proforma` writes N-terminal mods without ProForma's hyphen, which spectrum_utils rejects, so such spectra are annotated all-noise (Finding 6). 0 of the 13,312 local spectra are affected; count over the full corpus and fix with a schema bump if any are
 
 Rigour (CPU):
-- README claim "Only the structural positive control is causally significant at all of them" is unsupported (layer-6 positive control sel_z = 1.97)
 - Hub inventory only sees the top-5 F1dom detectors per concept (121–162 features per layer); a hub outside those lists is invisible until the per-feature scan (cluster)
 - Per-(concept, feature) pair correlation of F1dom vs selectivity (n=175 per layer; gives +0.19/−0.02/+0.08/+0.03) as a complement to the concept-level one
 - Context dependence per feature (peak's own m/z + intensity vs neighbours)

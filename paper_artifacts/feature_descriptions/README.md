@@ -1,5 +1,11 @@
 # LLM feature descriptions
 
+> **Correction, 2026-12-28.** The statement below that the model was shown "no concept labels" is
+> wrong. The prompts, for both describing features and predicting held-out activations, contained the
+> annotator's matched-ion labels (for the peak and its neighbours) and the true peptide. The headline
+> scores are therefore not evidence that features can be described from spectra alone. The text and
+> CSVs below are unchanged. Details: `RECORD.md`, Finding 1; blinded reruns: `RECORD.md`, V1-2b.
+
 Output of `interpret.py`, one file per encoder layer, from the run reported in the
 paper. A language model was shown each feature's activating tokens rendered as
 physical observables, with no concept labels, and asked what predicts activation.

@@ -1994,7 +1994,8 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
         and is dropped at L2 (CI lower bound 0.018 for same-spectrum pairs,
         0.012 for same-series pairs). So the claim that the encoder
         represents ladder structure passes the registered rule at L4–L8 and
-        is dropped at L2.
+        is dropped at L2. (Marked unresolved at L4–L8 on 2026-12-28; see
+        "Status of the ladder claim" below.)
       - series, is_by, charge: the claim holds in all 12 cells.
       - Spectrum quality does not explain the gain: within-spectrum R − I is
         within 0.02 of the pooled value in every same-spectrum cell.
@@ -2078,6 +2079,25 @@ available), V1-7. Done: V1-1, V1-2a, V1-2b (layers 2/4/6), V1-3, V1-3b, V1-4a, V
       e0592625eaaff1a5, `index_fault_checks.csv` 3f6d6aa63029f95f; 40 more
       units (`check_index_*`). `src/probe.py` 2ccd4c557a3ee21e. The main
       run's output files are byte-identical to the hashes above.
+
+      Status of the ladder claim (2026-12-28): **unresolved at L4–L8**
+      (dropped at L2). The registered rule passes, but two confounds are
+      open, and no test here separates them from ladder structure:
+      1. Fragment charge ("Open confound" above): 34% of 2+ peaks but 92% of
+         1+ peaks are ladder members (z ≥ 3 spectra).
+      2. Chance matches. From `chance.csv` at 20 ppm (2,378 spectra with
+         decoys), about 61% of the non-ladder b/y peaks are expected to be
+         chance matches, (3,228.5 − 1,321.55) / (31,247 − 28,140) = 0.614,
+         against 4.7% of ladder members (1,321.55 / 28,140). The probe may be
+         separating real fragments from accidental matches. The 61% is an
+         estimate: a decoy ladder needs a decoy partner, while a chance match
+         one residue step from a real fragment counts as a ladder member in
+         the true labels. So the split between the two groups is approximate
+         (61% likely high, 4.7% likely low).
+      The Amendment 1 and 2 outcomes stay as recorded. The ladder (a)/(b)
+      readings ("the encoder computes relational structure") are not
+      supported as claims until this is resolved. A candidate test is in the
+      backlog, not approved.
 
 ## v1.1
 
@@ -2382,7 +2402,8 @@ V1-8 code:
 - `build_dictionary.memory_check` reads the working set at step boundaries. On Windows the working set is trimmed under pressure, so the check misses peaks (V1-8: it read 0.51 GB right after an 8.10 GB peak). Guard on peak or private bytes, or check inside long steps.
 - The memory-heavy step is is_by in the primary config: 264k tokens, 10 shuffle nulls, peak 9.24 GB. Find what holds the memory (fold copies, standardised training copies, or bootstrap arrays) before the next probe run on this machine.
 - A resumed probe run writes `summary.json` once, at the end, so its units counts, timings and code record cover only the final segment. Keep a per-segment record (start, end, code, counts) appended under `analysis/v1_8/`.
-- V1-8 ladder, same-charge pairs: repeat the within-spectrum ladder metric with pairs that share series and charge (see "Open confound" in the Amendment 2 results). Needs an amendment before computing.
+- V1-8 ladder, same-charge pairs (**not approved**, 2026-12-28): repeat the within-spectrum ladder metric with pairs that share series and charge (see "Open confound" in the Amendment 2 results). Would need an amendment before computing. It controls for charge, not for chance matches.
+- V1-8 ladder, partner deletion (candidate test, **not approved**, 2026-12-28): delete a peak's ladder partners, rerun the encoder, and compare the drop in its ladder probe score with the drop from deleting the same number of non-partner ladder members of the same series, charge and similar intensity. It tests whether the score depends on the partners themselves, which neither the charge nor the chance-match confound predicts.
 - V1-8 follow-ups, out of scope there: group-level causal interventions on the SAE-16 sets selected for ladder, series and charge; linking these attributes to decoder choices; the same probes on data the SAEs were not trained on (an SAE validation chunk, another dataset).
 
 Data:
@@ -2844,3 +2865,4 @@ spectra with the bare sequence and diff).
 - 2026-12-17 — V1-8 full run finished at 19:08, after 9 memory-guard stops and resumes (10 segments, 4.35 h, process peak 9.24 GB). No cell is legible: 19/20 "not legible" at k = 16, charge L6 "undetermined". Amendment 1 outcomes: ladder L2 b, L4 a, L6 b, L8 b; series and charge reach (a) at deeper layers; is_by (b) throughout; index (c) throughout, fault checks pending. The shuffle-null alarm comes from the null's design (input-only nulls are as high), not from leakage. `analysis --probe-outcomes` added. 292 tests pass.
 - 2026-12-28 — V1-8 Amendment 2 (post hoc, committed before computing): within-spectrum AUROC for ladder, series, is_by and charge, with a same-series version for ladder, and the rule for the peak-level claim. Index excluded from the paper's claims whatever the fault checks show. The registered results are unchanged.
 - 2026-12-28 — V1-8 Amendment 2 results: within spectra, the encoder's gain over input-only holds for ladder at L4–L8 (both versions) and is dropped at L2; it holds in all 12 series, is_by and charge cells. Open confound: 2+ peaks are rarely ladder members (34% vs 92%), and neither version controls for charge. Index fault checks: both equivalent to input-only at every layer, (c) stands, index excluded from claims. SAE-16 − raw-16 now shown beside f_I. 295 tests pass.
+- 2026-12-28 — V1-8 ladder claim marked unresolved at L4–L8. Second confound beside charge: about 61% of non-ladder b/y peaks are expected chance matches, against 4.7% of ladder members. Partner-deletion test added to the backlog, not approved. No new experiments: the repo is being consolidated before the paper.

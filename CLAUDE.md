@@ -13,12 +13,16 @@ predicted residue (or of a given target peptide) changes when a feature is
 removed by exact, error-preserving ablation. Scope is the encoder; the tool explains what the
 encoder extracted, not how the decoder chose each residue, and the UI says so.
 
-The project is being consolidated before the paper is written: no new
-experiments. Work proceeds in versions: **v1 is a small, solid, working tool**;
-rigour and features expand afterwards.
+**This repo is now frozen as the exploratory study on InstaNovo v1.1.0**
+(decided 2026-12-28): no new experiments or features here.
+The runtime and the dictionary exist; the dashboard is deferred. New work moves
+to a separate repo targeting InstaNovo v1.3.0, once a compatibility check and a
+one-SAE pilot pass. The claims in `STATUS.md` are hypotheses to test there; if
+the pilot fails, the paper is written from this repo's results.
 
-- `STATUS.md` holds the current state: provisional paper claims, open tasks and
-  the backlog. Read it at the start of every session and update it at the end.
+- `STATUS.md` holds the current state: the freeze, provisional paper claims,
+  deferred tasks and the backlog. Read it at the start of every session and
+  update it at the end.
 - `RECORD.md` holds the full history: task specs, pre-registrations, amendments,
   results, findings and the log. Read it only when you need the history. Never
   edit its text: correct it with a dated note, and add a line to its Log at the
@@ -40,12 +44,12 @@ src/                       one source root (run with PYTHONPATH=src)
     ├── runtime.py         explain(spectrum) (V1-4a), exact ablation (V1-4b), and the
     │                      V1-4c audit and V1-5 screen commands
     ├── dictionary.py      loads the feature dictionary; per-feature summaries
-    └── app.py             dashboard (V1-6, not yet written)
+    └── app.py             dashboard (V1-6, deferred, not written)
 tests/                     pytest
 paper_artifacts/           released report.json per layer, description CSVs (unblinded,
                            Finding 1) (read-only)
 run_pipeline.sh            pipeline orchestration
-STATUS.md                  current state: claims, open tasks, backlog
+STATUS.md                  current state: freeze, claims, deferred tasks, backlog
 RECORD.md                  full history: specs, results, findings, log
 docs/                      paper material (gitignored, local only)
 ```

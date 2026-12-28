@@ -11,9 +11,18 @@ edited, only corrected by a dated note.
 
 ## Now
 
-Consolidating before writing the paper. No new experiments.
+**Frozen (decided 2026-12-28).** This repo is the exploratory study on
+InstaNovo v1.1.0. No new work starts here.
 
-Required before submission:
+- New work moves to a separate repo targeting InstaNovo v1.3.0, once a
+  compatibility check and a one-SAE pilot pass.
+- The claims below are hypotheses to test there.
+- If the pilot fails, the paper is written from this repo's results.
+- The ladder partner-deletion test moves to the new repo.
+- The inline-modification bug (candidate Finding 11) is fixed in the new repo.
+  Its impact is not measured here.
+
+Required only if the paper is based on this repo:
 - [ ] Fix `run_pipeline.sh` (schema import, Step 6) and verify with a local
       smoke test. `schema.py` moved to `src/` in `5688682`, but lines 313, 770
       and 1271 still look for it in the repo root, so a run over an existing
@@ -30,20 +39,32 @@ Required before submission:
    0.02 AUROC. (V1-8, Amendments 1 and 2)
 2. **Sixteen SAE features expose this no better overall than 16 raw neurons.**
    Within spectra, SAE-16 minus raw-16 lies between −0.029 and +0.017 AUROC over
-   the same 12 cells. (V1-8, results and Amendments 1 and 2)
+   the same 12 cells. Its 95% CI is above zero in 2 cells (series L4, L6),
+   below zero in 7 and includes zero in 3. (V1-8, results and Amendments 1
+   and 2)
 3. **Concept labels from spectrum annotation contain many chance matches, and
    only 8 of 50 pass our reliability rule.** (Findings 9 and 10, V1-3b)
 4. **Activation is a useful but incomplete screen for causal effect.** The top
-   8 features by activation include 84–90% of a peak's 8 largest single-feature
-   effects, against 25–28% by chance. (V1-5)
+   8 features by activation include on average 84–90% of a peak's 3 largest
+   single-feature effects, against 25–28% by chance. (V1-5, screen (b))
 
 State with them:
-- Claims 1 and 2: one dataset (nine-species), one SAE seed, and every probed
-  spectrum was SAE training data (Finding 7). Decodable does not mean used by
-  the decoder. The within-spectrum rule (Amendment 2) is post hoc. The b/y
-  labels keep chance matches: 10% of b/y and 21% of 2+ labels.
-- Claim 3: measured on 200 local spectra.
-- Claim 4: 16 spectra; exact, local, single-feature ablations.
+- Claims 1, 2 and 4: one dataset (nine-species), one SAE seed, and every
+  spectrum used was SAE training data (Finding 7).
+- Claims 1 and 2: the input-only probe sees the peak's m/z, intensity and
+  intensity rank, the number of peaks, and the precursor's m/z, charge and mass,
+  but no other peak. Decodable does not mean used by the decoder. The within-spectrum rule (Amendment 2) is
+  post hoc. The b/y labels keep chance matches: about 10% of b/y and 21% of 2+
+  labels.
+- Claim 3: measured on 200 local spectra. The rule needs a chance fraction of at
+  most 0.2, no positives added by a labelling bug, and dependence on the
+  peptide. Of the 50 concepts, 18 could never pass: the rule does not count them
+  as peptide-dependent, and 13 of those are not derived from annotation labels at
+  all. Of the other 32, 21 exceed the chance limit, 3 more fail only on a bug, 8 pass.
+- Claim 4: 16 spectra from two chunks. Effects are absolute changes in the log
+  probability of InstaNovo's prediction, from exact, local, single-feature
+  ablations. Peaks with 8 or fewer active features and the latent token are
+  excluded.
 
 Not claims:
 - **Ladder: unresolved.** L2 is dropped. L4–L8 pass the registered rule, but
@@ -57,19 +78,21 @@ Not claims:
 
 ## Tasks
 
-v1 is done when a scientist can load a benchmark spectrum in the dashboard, see
-InstaNovo's prediction, inspect the active features on any peak at any layer
+v1 was to be done when a scientist could load a benchmark spectrum in
+the dashboard, see InstaNovo's prediction, inspect the active features on any peak at any layer
 with honest labels and evidence, and ablate a feature to see its effect on each
 predicted residue. Specs and results for every task are in `RECORD.md`.
 
-Open, in the order set before the consolidation:
-- [ ] **V1-6** Dashboard, `src/inspector/app.py`
-- [ ] **V1-2c** Layer 8 descriptions (~$3.84, when API credit is available)
-- [ ] **V1-7** README claims: stale and unsupported ones fixed 2026-12-28; the
-      headline results wait for the paper, the inspector section for V1-6
+Nothing is open while the repo is frozen.
 
-Later (v1.1): **V1.1-1** global importance, **V1.1-2** descriptions at scale,
-**V1.1-3** error-detection test (pre-specified).
+Deferred (2026-12-28):
+- **V1-6** Dashboard, `src/inspector/app.py`
+- **V1-2c** Layer 8 descriptions (~$3.84)
+- **V1-7** README claims: stale and unsupported ones fixed 2026-12-28; the
+  headline results and the dashboard section are not written
+- **V1.1-1** Global importance
+- **V1.1-2** Descriptions at scale
+- **V1.1-3** Error-detection test (pre-specified)
 
 Done:
 
@@ -85,7 +108,7 @@ Done:
 | V1-5 Data for the tool | Demo set, feature examples, fit reference, activation screen |
 | V1-8 Representational probing | No cell legible with 16 features (charge L6 undetermined); the encoder adds to the input for series, is_by and charge; ladder unresolved |
 
-## Backlog (after v1; do not start early)
+## Backlog (frozen with the repo; not a plan)
 
 V1-8 code:
 - `probe.code_state` sets `changed_during_run` by comparing git HEAD. It should compare file hashes instead (`src/probe.py` and the other modules the run imports), so that a docs-only commit during a run does not set it.
@@ -93,11 +116,11 @@ V1-8 code:
 - The memory-heavy step is is_by in the primary config: 264k tokens, 10 shuffle nulls, peak 9.24 GB. Find what holds the memory (fold copies, standardised training copies, or bootstrap arrays) before the next probe run on this machine.
 - A resumed probe run writes `summary.json` once, at the end, so its units counts, timings and code record cover only the final segment. Keep a per-segment record (start, end, code, counts) appended under `analysis/v1_8/`.
 - V1-8 ladder, same-charge pairs (**not approved**, 2026-12-28): repeat the within-spectrum ladder metric with pairs that share series and charge (see "Open confound" in the Amendment 2 results, `RECORD.md`). Would need an amendment before computing. It controls for charge, not for chance matches.
-- V1-8 ladder, partner deletion (candidate test, **not approved**, 2026-12-28): delete a peak's ladder partners, rerun the encoder, and compare the drop in its ladder probe score with the drop from deleting the same number of non-partner ladder members of the same series, charge and similar intensity. It tests whether the score depends on the partners themselves, which neither the charge nor the chance-match confound predicts.
+- V1-8 ladder, partner deletion (candidate test, **not approved** here, 2026-12-28; moves to the new repo): delete a peak's ladder partners, rerun the encoder, and compare the drop in its ladder probe score with the drop from deleting the same number of non-partner ladder members of the same series, charge and similar intensity. It tests whether the score depends on the partners themselves, which neither the charge nor the chance-match confound predicts.
 - V1-8 follow-ups, out of scope there: group-level causal interventions on the SAE-16 sets selected for ladder, series and charge; linking these attributes to decoder choices; the same probes on data the SAEs were not trained on (an SAE validation chunk, another dataset).
 
 Data:
-- Candidate Finding 11 (inline modifications in stored `peptides`, 3.9% of the corpus, chunks 515–624): measure the impact by re-annotating the affected local spectra (chunks 520/572) with the bare sequence and diffing the stored labels; then decide on a fix (bare sequence in `extract._read_dataset_row`, or a guard in `annotate`) and whether the stored annotation, label audit, dictionary examples and descriptions need regenerating.
+- Candidate Finding 11 (inline modifications in stored `peptides`, 3.9% of the corpus, chunks 515–624). **Decided 2026-12-28: fixed in the new repo, not measured here.** The earlier plan was to measure the impact by re-annotating the affected local spectra (chunks 520/572) with the bare sequence and diffing the stored labels; then decide on a fix (bare sequence in `extract._read_dataset_row`, or a guard in `annotate`) and whether the stored annotation, label audit, dictionary examples and descriptions need regenerating.
 
 High priority after V1-6:
 - Pre-registered peak-shift test for H7 (row 43804): shift the true-only y10–y15 peaks by ±0.036 Da (towards an exact Q match / further away), recompute M with no SAE involvement, to test whether InstaNovo resolves the ~20 ppm K/Q difference. Fix the shifts, peaks and prediction before running. (From the V1-4c exploratory sweep: the y peaks lie 0–6 ppm from K and 18–28 ppm from Q.)

@@ -2,10 +2,10 @@
 
 Sparse autoencoders trained on the residual-stream activations of
 [InstaNovo](https://github.com/instadeepai/InstaNovo)'s encoder at four depths (layers 2, 4, 6, 8).
-Every spectral peak is labelled with chemical concepts derived from first-principles fragment-ion
-theory rather than a reference database, so we can ask which learned features correspond to which
-chemical events, correlationally and causally, and what the model attends to that the theory
-cannot label.
+Every spectral peak is compared with first-principles fragment-ion theory rather than a reference
+database, and the minority that match a theoretical fragment are labelled with its chemistry, so we
+can ask which learned features correspond to which chemical events, correlationally and causally,
+and what the model attends to that the theory cannot label.
 
 This repository holds the research pipeline and the start of an inspection tool built on it
 (`src/inspector/`). The model checkpoint and the nine-species benchmark behind the results below are

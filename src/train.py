@@ -347,10 +347,9 @@ class SparseAutoencoder(nn.Module):
 
 def _load_layer_activations(path: Path) -> torch.Tensor:
     """Read one layer's [total_tokens, d_model] tensor from an
-    acts_L{layer}_{chunk}.pt file. Reads the same payload extract.py
-    writes via save_layer_activations (and that its load_layer_activations reads);
-    duplicated here so the trainer needs no import of the model-dependent
-    extraction module."""
+    acts_L{layer}_{chunk}.pt file, the payload extract.py writes via
+    save_layer_activations. It lives here so the trainer needs no import of the
+    model-dependent extraction module."""
     return torch.load(path, map_location="cpu", weights_only=False)["activations"]
 
 

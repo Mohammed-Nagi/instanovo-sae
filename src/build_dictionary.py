@@ -802,7 +802,6 @@ def build_examples(root: Path, layers: list[int], features_path: Path, seed: int
     their file is removed (the pass is resumable per layer); the fit values of a
     finished layer are kept in examples/fit_L.parquet for that."""
     import time
-    import torch
     from schema import FIT_REFERENCE_SCHEMA_VERSION
     from train import load_sae_from_checkpoint
 

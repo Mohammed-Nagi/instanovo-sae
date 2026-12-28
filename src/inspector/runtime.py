@@ -2548,10 +2548,6 @@ def exhaustive_local(inspector: Inspector, ctx: AblationContext, layer: int) -> 
     return [inspector.ablate_token(ctx, layer, int(t), with_summaries=False) for t in tokens]
 
 
-_SCREEN_COLUMNS = ("row", "layer", "token", "peak", "kind", "feature", "activation", "l0", "delta_total",
-                   "delta_eos", "delta_log_prob", "argmax_changed", "eos_argmax_changed")
-
-
 def screen_ablation_rows(row: int, layer: int, reports: list[AblationReport]) -> list[dict]:
     """Flat rows for one (row, layer): each single ablation (kind 'single') and
     each token's joint (kind 'joint', feature -1, activation = sum of the token's

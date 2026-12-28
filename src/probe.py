@@ -36,7 +36,6 @@ import numpy as np
 # --- Pre-registered settings (STATUS.md, V1-8) --------------------------------------
 
 PROBE_CHUNKS = (0, 52, 104, 156, 208, 260, 312, 364, 416, 468, 520, 572)
-SAE_VAL_CHUNKS = (17, 116, 135, 141, 230, 292, 316, 397, 448, 462, 489, 495)   # Finding 7
 PER_CHUNK = 200
 SAMPLE_SEED = 0
 TOLERANCES_PPM = (20.0, 10.0)

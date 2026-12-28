@@ -74,8 +74,9 @@ def atomic_torch_save(obj, path: Path) -> None:
     atomic within a filesystem, so the final path only ever names a whole file.
 
     Small enough to duplicate in annotate.py rather than share, for the same
-    reason _load_layer_activations is duplicated in train.py: the annotator must
-    not have to import this model-dependent module.
+    reason train.py has its own reader for the activation files
+    (_load_layer_activations): neither should have to import this
+    model-dependent module.
     """
     tmp_path = path.with_name(path.name + ".tmp")
     torch.save(obj, tmp_path)
@@ -265,12 +266,6 @@ def save_layer_activations(
         },
         path,
     )
-
-
-def load_layer_activations(path: Path) -> torch.Tensor:
-    """Read one layer's activation tensor written by save_layer_activations."""
-    obj = torch.load(path, map_location="cpu", weights_only=False)
-    return obj["activations"]
 
 
 class MultiLayerCapture:

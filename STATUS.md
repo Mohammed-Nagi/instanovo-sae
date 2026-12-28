@@ -35,7 +35,7 @@ Required before submission:
    only 8 of 50 pass our reliability rule.** (Findings 9 and 10, V1-3b)
 4. **Activation is a useful but incomplete screen for causal effect.** The top
    8 features by activation include 84–90% of a peak's 8 largest single-feature
-   effects, against 26–28% by chance. (V1-5)
+   effects, against 25–28% by chance. (V1-5)
 
 State with them:
 - Claims 1 and 2: one dataset (nine-species), one SAE seed, and every probed

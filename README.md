@@ -22,9 +22,9 @@ public. Current state and open work: `STATUS.md`. Full history, including every 
 Headline numbers, all from the runs these files record:
 
 - **Reconstruction.** FVE 0.985 / 0.970 / 0.944 / 0.920 at layers 2 / 4 / 6 / 8, with over
-  99.5% of sequencing loss preserved when the reconstruction is substituted into the forward pass. The loss was computed against the unmodified
-  peptide sequence, which is the wrong target for modified spectra (10% of the evaluation spectra
-  available locally).
+  99.5% of sequencing loss preserved when the reconstruction is substituted into the forward pass.
+  The loss was computed against the unmodified peptide sequence, which is the wrong target for
+  modified spectra (10% of the evaluation spectra available locally).
 - **Most peaks are unlabelled.** The annotator matches 38% of peaks to a theoretical fragment. That
   share includes chance matches and two labelling bugs (`RECORD.md`, Finding 9), which also affect
   every concept-level number in the reports.
